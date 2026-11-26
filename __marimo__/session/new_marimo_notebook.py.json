@@ -1,0 +1,127 @@
+{
+  "version": "1",
+  "metadata": {
+    "marimo_version": "0.26.0",
+    "script_metadata_hash": "6a05732e746a995e66721e70a7dd6865"
+  },
+  "cells": [
+    {
+      "id": "Hbol",
+      "code_hash": "a22670ee7a2eddd540ca2014ed8c79b6",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "MJUe",
+      "code_hash": "3e5ae4eaab64d6d6757e7c0443599e8c",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "vblA",
+      "code_hash": "276ac2a20c730ca4cda500a4120db1bd",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": [
+        {
+          "type": "stream",
+          "name": "stdout",
+          "text": "Looking up observatory by name: Winer\nUsing location to create Observer: (np.float64(31.665578000000004), np.float64(-110.60178299999998))\nCreated observer with name Winer and location 31.67\u00b0 N, 110.60\u00b0 W\nUsing location to create Observer: (41.66, -91.53)\nCreated observer with name Iowa City and location 41.66\u00b0 N, 91.53\u00b0 W\nUsing location to create Observer: (53.5, -113.5)\nCreated observer with name Edmonton and location 53.50\u00b0 N, 113.50\u00b0 W\nUsing location to create Observer: (71.3, -156.8)\nCreated observer with name Northernmost point in NA and location 71.30\u00b0 N, 156.80\u00b0 W\n",
+          "mimetype": "text/plain"
+        }
+      ]
+    },
+    {
+      "id": "d6b02fa5-c88a-463e-97b7-1ad3efa1cf02",
+      "code_hash": "78ad62139ddd0f48fc5e37ae481d2891",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "bkHC",
+      "code_hash": "0bc4aed51ed320a3e93b327bffd8f8ca",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "PKri",
+      "code_hash": "d73c18b75c51649c5ec14c648347a163",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "SFPL",
+      "code_hash": "f8905151964e24cd98bd053dfc982b14",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<div style='display: flex;flex: 1;flex-direction: column;justify-content: flex-start;align-items: normal;flex-wrap: nowrap;gap: 0.5rem'><marimo-ui-element object-id='d6b02fa5-c88a-463e-97b7-1ad3efa1cf02-0' random-id='5835bd3a-7b29-1e2e-8bd8-7189de2883d7'><marimo-radio data-initial-value='null' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003ch3 id=&#92;&quot;choose-observer-location&#92;&quot;&#92;u003eChoose observer location&#92;u003c/h3&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-options='&#91;&quot;Winer: 31.67\u00b0 N, 110.60\u00b0 W (America/Phoenix)&quot;,&quot;Iowa City: 41.66\u00b0 N, 91.53\u00b0 W (America/Chicago)&quot;,&quot;Edmonton: 53.50\u00b0 N, 113.50\u00b0 W (America/Edmonton)&quot;,&quot;Northernmost point in NA: 71.30\u00b0 N, 156.80\u00b0 W (America/Anchorage)&quot;&#93;' data-inline='false' data-disabled='false'></marimo-radio></marimo-ui-element><marimo-accordion data-labels='&#91;&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003ch4 id=&#92;&quot;add-a-new-observer&#92;&quot;&#92;u003eAdd a new observer&#92;u003c/h4&#92;u003e&#92;u003c/span&#92;u003e&quot;&#93;' data-multiple='false' data-expanded='&#91;&#93;'><div><marimo-ui-element object-id='bkHC-18' random-id='c21fab74-f946-2e60-afd2-30f26bf32e99'><marimo-tabs data-initial-value='&quot;0&quot;' data-label='null' data-tabs='&#91;&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003eLookup observatory name&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;,&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003eEnter lat/long value&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;&#93;' data-orientation='&quot;horizontal&quot;'><div data-kind='tab'><marimo-ui-element object-id='bkHC-5' random-id='a9f8e36d-331a-390b-1793-504991de77f6'><marimo-form data-initial-value='null' data-label='null' data-element-id='&quot;bkHC-4&quot;' data-loading='false' data-bordered='true' data-submit-button-label='&quot;Add observer&quot;' data-submit-button-disabled='false' data-clear-on-submit='true' data-show-clear-button='false' data-clear-button-label='&quot;Clear&quot;' data-should-validate='false'><marimo-ui-element object-id='bkHC-4' random-id='c9545714-b0b4-ac56-3dd3-fd6d7670e6af'><marimo-dict data-initial-value='{&quot;name&quot;:&quot;&quot;}' data-label='null' data-element-ids='{&quot;bkHC-3&quot;:&quot;name&quot;}'><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><marimo-ui-element object-id='bkHC-3' random-id='09df6293-effb-1693-1e98-9776b6a0a716'><marimo-text data-initial-value='&quot;&quot;' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003eObservatory name:&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-placeholder='&quot;e.g. &#x27;VLA&#x27;&quot;' data-kind='&quot;text&quot;' data-full-width='false' data-disabled='false' data-debounce='true'></marimo-text></marimo-ui-element></span></span></marimo-dict></marimo-ui-element></marimo-form></marimo-ui-element></div><div data-kind='tab'><marimo-ui-element object-id='bkHC-17' random-id='dab8b9dc-ec91-90eb-a376-a359a03885d6'><marimo-form data-initial-value='null' data-label='null' data-element-id='&quot;bkHC-16&quot;' data-loading='false' data-bordered='true' data-submit-button-label='&quot;Add observer&quot;' data-submit-button-disabled='false' data-clear-on-submit='true' data-show-clear-button='false' data-clear-button-label='&quot;Clear&quot;' data-should-validate='false'><marimo-ui-element object-id='bkHC-16' random-id='fb71260f-2099-a493-1220-497eeb686ba0'><marimo-dict data-initial-value='{&quot;lat&quot;:-90.0,&quot;lon&quot;:-180.0,&quot;alias&quot;:&quot;&quot;}' data-label='null' data-element-ids='{&quot;bkHC-13&quot;:&quot;lat&quot;,&quot;bkHC-14&quot;:&quot;lon&quot;,&quot;bkHC-15&quot;:&quot;alias&quot;}'><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><marimo-ui-element object-id='bkHC-13' random-id='e4674d66-f32f-08d8-d720-36120342be1a'><marimo-number data-initial-value='-90.0' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003eLatitude:&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-start='-90.0' data-stop='90.0' data-step='0.01' data-debounce='false' data-full-width='false' data-disabled='false'></marimo-number></marimo-ui-element> (-90.0\u00b0 to +90.0\u00b0)</span>\n<span class=\"paragraph\"><marimo-ui-element object-id='bkHC-14' random-id='ac6d794f-7457-24d2-6c01-d3c9ed455b21'><marimo-number data-initial-value='-180.0' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003eLongitude:&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-start='-180.0' data-stop='180.0' data-step='0.01' data-debounce='false' data-full-width='false' data-disabled='false'></marimo-number></marimo-ui-element> (-180.0\u00b0 to +180.0\u00b0, west is negative)</span>\n<span class=\"paragraph\"><marimo-ui-element object-id='bkHC-15' random-id='7bb81e84-d013-8cbe-3855-a47bc0095304'><marimo-text data-initial-value='&quot;&quot;' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003eAlias (optional):&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-placeholder='&quot;e.g. &#x27;Custom Name&#x27;&quot;' data-kind='&quot;text&quot;' data-full-width='false' data-disabled='false' data-debounce='true'></marimo-text></marimo-ui-element></span></span></marimo-dict></marimo-ui-element></marimo-form></marimo-ui-element></div></marimo-tabs></marimo-ui-element></div></marimo-accordion></div>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "ef48acd0-b0bc-4f25-b378-c03be5d48a88",
+      "code_hash": "03f0532b05aa28b0640eb7bfe7ae96f7",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": [
+        {
+          "type": "stream",
+          "name": "stdout",
+          "text": "<Observer: name='Edmonton',\n    location (lon, lat, el)=(-113.50000000000003 deg, 53.49999999999999 deg, -8.018227439016341e-10 m),\n    timezone=<DstTzInfo 'America/Edmonton' LMT-1 day, 16:26:00 STD>>\n",
+          "mimetype": "text/plain"
+        }
+      ]
+    }
+  ]
+}

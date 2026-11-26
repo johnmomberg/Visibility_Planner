@@ -109,10 +109,15 @@ def interpolate_on_unit_sphere(alt_coarse, az_coarse, times_coarse, freq_fine):
 
 
 # Create an Observor (either a location, like "Winer", or a latitude/longitude tuple)
-def get_observer(observatory_name=None, lat_long_tuple=None):
+def get_observer(observatory_name=None, lat_long_tuple=None, alias=None):
     """
-    Create an astroplan Observer from either a known observatory name
-    or a latitude/longitude pair.
+    Create an astroplan Observer by either looking up an observatory by name, 
+    or using a latitude/longitude location pair. 
+    
+    Input must be one of the following: 
+        observatory_name 
+        lat_long_tuple 
+        lat_long_tuple AND alias 
 
     Parameters
     ----------
@@ -120,6 +125,10 @@ def get_observer(observatory_name=None, lat_long_tuple=None):
         Name of a known observatory (e.g., "Winer"). 
         Uses Astropy's site database to look up coordinates. 
 
+    alias : str, optional 
+        Custom label applied to a latitude / longitude tuple. 
+        Use to name your observatory or location when using the latitude/longitude pair. 
+        
     lat_long_tuple : tuple of float, optional
         Latitude and longitude in degrees as (lat, lon).
         Example: (51.2, -91.7)
@@ -132,17 +141,22 @@ def get_observer(observatory_name=None, lat_long_tuple=None):
     Examples
     --------
     >>> get_observer(observatory_name="Winer")
-    >>> get_observer(lat_long_tuple=(51.2, -91.7))
+    >>> get_observer(lat_long_tuple=(51.2, -91.7)) 
+    >>> get_observer(lat_long_tuple=(51.2, -91.7), alias="My Custom Observatory Name")
     """
 
-    if (observatory_name is None and lat_long_tuple is None) or (observatory_name is not None and lat_long_tuple is not None): 
-        raise ValueError("Must provide either 'observatory_name' or 'lat_long_tuple' (but not both)")
-    
+    if observatory_name is None and lat_long_tuple is None: 
+        raise ValueError("Please provide either 'observatory_name' or 'lat_long_tuple'") 
+    if observatory_name is not None and lat_long_tuple is not None: 
+        raise ValueError("Cannot provide both 'observatory_name' AND 'lat_long_tuple'. Choose one or the other. ")
+
     # Look up latitude/longitude coords of a known observatory  
     if observatory_name is not None: 
+        print(f"Looking up observatory by name: {observatory_name}")
         obs_loc = astropy.coordinates.EarthLocation.of_site(observatory_name)
         lat_long_tuple = (obs_loc.lat.deg, obs_loc.lon.deg)
 
+    print(f"Using location to create Observer: {lat_long_tuple}")
     location = astropy.coordinates.EarthLocation(
         lat=lat_long_tuple[0]*u.deg,
         lon=lat_long_tuple[1]*u.deg,
@@ -153,7 +167,10 @@ def get_observer(observatory_name=None, lat_long_tuple=None):
 
     # Include observatory name in Observer object (i.e., "Winer")
     Observer = astroplan.Observer(location=location, timezone=timezone_str)
-    Observer.name = observatory_name 
+    if alias is not None: 
+        Observer.name = alias 
+    if alias is None: 
+        Observer.name = observatory_name 
 
     # Save info string that can be included in the plot title 
     lat = Observer.location.lat.deg
@@ -162,6 +179,7 @@ def get_observer(observatory_name=None, lat_long_tuple=None):
     lon_str = f"{abs(lon):.2f}° {'E' if lon >= 0 else 'W'}"
     observer_coord_str = f"{lat_str}, {lon_str}" 
     Observer.coord_str = observer_coord_str
+    print(f"Created observer with name {Observer.name} and location {Observer.coord_str}")
     
     return Observer 
 
@@ -292,7 +310,12 @@ def get_target(target_name=None, target_radec_str=None, start_str='2025-12-31 12
         # --- Try Simbad (fixed stars, galaxies, etc.) ---
         try:
             print(f"Looking up '{target_name}' in Simbad...")
-            result = astroquery.simbad.Simbad.query_object(target_name)
+
+            # Choose the Harvard mirror of simbad because the France one is down 
+            my_simbad = astroquery.simbad.Simbad()
+            my_simbad.server = "simbad.harvard.edu"
+
+            result = my_simbad.query_object(target_name)
             if result is None:
                 raise ValueError("Simbad returned no results")
             ra = float(result["ra"][0])
@@ -393,45 +416,67 @@ def calc_visibility(observer, target, freq_calc_altaz="60min", freq_interp_altaz
     """
 
     # Interpolate RA/dec onto altitude times grid 
-    print(f"Interpolating RA/dec onto {freq_calc_altaz} grid") 
+    print(f"Interpolating RA/dec onto {freq_calc_altaz} grid...") 
     times_calc_alt, dec_calc_alt, ra_calc_alt = interpolate_on_unit_sphere(
         alt_coarse=target.dec, 
         az_coarse=target.ra, 
         times_coarse=target.times, 
         freq_fine=freq_calc_altaz
     )
+    print(f"RA/dec interpolated onto {freq_calc_altaz} grid.") 
 
     # Calculate alt/az frame 
-    print("Calculating altaz_frame")
+    print("Calculating altaz_frame...")
     altaz_frame = astropy.coordinates.AltAz(obstime=astropy.time.Time(times_calc_alt), location=observer.location)
+    print("altaz_frame calculated.")
 
     # Calculate target 
-    print(f"Calculating target altitudes on {freq_calc_altaz} grid")
+    print(f"Calculating target altitudes on {freq_calc_altaz} grid...")
     target_coords = astropy.coordinates.SkyCoord(ra=ra_calc_alt, dec=dec_calc_alt, unit="deg").transform_to(altaz_frame)
+    print(f"Target altitudes calculated on {freq_calc_altaz} grid.")
 
     # Interpolate target onto finer grid 
-    print(f"Interpolating target altitudes onto {freq_interp_altaz} grid") 
+    print(f"Interpolating target altitudes onto {freq_interp_altaz} grid...") 
     datetimes_utc_1d, target_alt_1d, target_az_1d = interpolate_on_unit_sphere(
         alt_coarse=target_coords.alt.to_value(), 
         az_coarse=target_coords.az.to_value(), 
         times_coarse=times_calc_alt, 
         freq_fine=freq_interp_altaz, 
     )
+    print(f"Target altitudes interpolated onto {freq_interp_altaz} grid.") 
 
+
+
+    # Calculate sun and moon positions 
+    print(f"Calculating sun and moon altitudes on {freq_calc_altaz} grid...")
+    times = astropy.time.Time(times_calc_alt)
+    sun  = astropy.coordinates.get_body('sun',  times)
+    moon = astropy.coordinates.get_body('moon', times) 
+    print(f"Sun and moon altitudes calculated on {freq_calc_altaz} grid.")
+
+    # Calculate lunar phase angle 
+    elongation = sun.separation(moon)
+    phase_angle = 180 - elongation.deg 
+    
+    
+    
+    
     # Calculate sun 
-    print(f"Calculating Sun altitudes on {freq_calc_altaz} grid")
+    print(f"Calculating Sun altitudes on {freq_calc_altaz} grid...")
     sun_coords = astropy.coordinates.get_sun(astropy.time.Time(times_calc_alt)).transform_to(altaz_frame) 
+    print(f"Sun altitudes calculated on {freq_calc_altaz} grid.")
 
     # Interpolate sun onto finer grid 
-    print(f"Interpolating Sun altitudes onto {freq_interp_altaz} grid")
+    print(f"Interpolating Sun altitudes onto {freq_interp_altaz} grid...")
     datetimes_utc_1d, sun_alt_1d, sun_az_1d = interpolate_on_unit_sphere(
         alt_coarse=sun_coords.alt.to_value(), 
         az_coarse=sun_coords.az.to_value(), 
         times_coarse=times_calc_alt, 
         freq_fine=freq_interp_altaz, 
     )
+    print(f"Sun altitudes interpolated onto {freq_interp_altaz} grid.") 
 
-    return datetimes_utc_1d, target_alt_1d, sun_alt_1d 
+    return datetimes_utc_1d, target_alt_1d, target_az_1d, sun_alt_1d 
 
 
 
@@ -491,7 +536,7 @@ def reshape_altitude(observer, times_1d, alt_1d):
     unique_times = np.unique(local_times.time) 
 
     # Roll times array over so that it goes noon-noon instead of midnight-midnight
-    noon_idx = np.where(unique_times == dt.time(hour=12, minute=0, second=0, microsecond=0))[0][0]
+    noon_idx = np.where(unique_times == dt.time(hour=12, minute=0, second=0, microsecond=0))[0]
     unique_times = np.roll(unique_times, -noon_idx)
 
 
