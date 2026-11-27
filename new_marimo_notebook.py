@@ -82,7 +82,7 @@ def _(get_observers, mo):
     lat_lon_form = (
         mo.md(
             """
-            {lat} (-90.0° to +90.0°)
+            {lat} (-90.0° to +90.0°, south is negative)
 
             {lon} (-180.0° to +180.0°, west is negative)
 
@@ -110,29 +110,45 @@ def _(get_observers, mo):
         .form(submit_button_label="Add location", clear_on_submit=True)
     )
 
+    tabs_option1_str = "Look up observatory name" 
+    tabs_option2_str = "Enter latitude / longitude coordinates"
     add_tabs = mo.ui.tabs(
         {
-            "Look-up observatory name": name_form,
-            "Enter latitude / longitude coordinates": lat_lon_form,
+            tabs_option1_str: name_form,
+            tabs_option2_str: lat_lon_form,
         },
-        value="Lookup observatory name", 
+        value=tabs_option1_str, 
         orientation="vertical",
     )
 
-    return add_tabs, lat_lon_form, name_form
+    return (
+        add_tabs,
+        lat_lon_form,
+        name_form,
+        tabs_option1_str,
+        tabs_option2_str,
+    )
 
 
 @app.cell
-def _(add_tabs, lat_lon_form, name_form, set_observers, src):
+def _(
+    add_tabs,
+    lat_lon_form,
+    name_form,
+    set_observers,
+    src,
+    tabs_option1_str,
+    tabs_option2_str,
+):
     # 4: Create UI elements 
 
-    if add_tabs.value == "Lookup observatory name" and name_form.value is not None:
+    if add_tabs.value == tabs_option1_str and name_form.value is not None:
         name = name_form.value["name"].strip()
         if name:
             new_obs = src.get_observer(observatory_name=name)
             set_observers(lambda current: current + [new_obs])
 
-    elif add_tabs.value == "Enter latitude / longitude coordinates" and lat_lon_form.value is not None:
+    elif add_tabs.value == tabs_option2_str and lat_lon_form.value is not None:
         lat = lat_lon_form.value["lat"]
         lon = lat_lon_form.value["lon"]
         alias = lat_lon_form.value["alias"].strip() or None
@@ -250,14 +266,7 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
 
 
 
-    def make_global_plot(ax, center_lat, center_lon):
-
-        ax.projection = ccrs.Orthographic(
-            central_latitude=center_lat,
-            central_longitude=center_lon
-        )
-
-        ax.set_global()
+    def make_global_plot(ax):
 
         add_cartopy_features(ax)
         add_observer_marker(ax, observer) 
@@ -290,40 +299,45 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
 
     def make_observatory_figure(
             observer, 
-            global_center_lon=90,
-            global_center_lat=0,
             width_miles=1000,
             height_miles=1000, 
         ):
 
-        fig = plt.figure(figsize=(8, 4), facecolor="none")
+        fig = plt.figure(figsize=(9, 6), facecolor="none")
 
-        global_projection = ccrs.Orthographic(
-            central_latitude=global_center_lat,
-            central_longitude=global_center_lon
+        # Define relative widths
+        gs = fig.add_gridspec(
+            1, 2,
+            width_ratios=[4, 2], 
+            wspace=0.01
         )
 
-        if observer is not None: 
+        global_projection = ccrs.Mollweide()
+
+        if observer is not None:
+
             local_center_lat = observer.location.lat.deg
             local_center_lon = observer.location.lon.deg
+
             local_projection = ccrs.AzimuthalEquidistant(
                 central_latitude=local_center_lat,
-                central_longitude=local_center_lon, 
+                central_longitude=local_center_lon
             )
+
             axes = [
-                fig.add_subplot(1, 2, 1, projection=global_projection),
-                fig.add_subplot(1, 2, 2, projection=local_projection)
+                fig.add_subplot(gs[0, 0], projection=global_projection),
+                fig.add_subplot(gs[0, 1], projection=local_projection)
             ]
-        else: 
+
+        else:
+
             axes = [
-                fig.add_subplot(1, 2, 1, projection=global_projection),
+                fig.add_subplot(gs[0, 0], projection=global_projection),
             ]
 
         # Global map
         make_global_plot(
             axes[0],
-            global_center_lat,
-            global_center_lon
         )
 
         # Local map 
@@ -334,7 +348,6 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
                 height_miles
             )
 
-        plt.tight_layout()
 
         return fig, axes
 
@@ -345,8 +358,6 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
     observer = location_radio.value 
     fig, axes = make_observatory_figure(
         observer,
-        global_center_lon=270,
-        global_center_lat=0,
         width_miles=1000,
         height_miles=1000
     )
@@ -364,7 +375,7 @@ def _(add_tabs, fig, location_radio, mo):
                     location_radio, 
                     fig, 
                 ], 
-                widths=[0.3, 0.65],  # relative widths 
+                widths=[0.3, 0.7],  # relative widths 
                 align="start",
             ), 
             mo.accordion(
