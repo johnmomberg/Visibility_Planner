@@ -24,9 +24,11 @@ def _():
     import cartopy.crs as ccrs
     import cartopy.feature as cfeature
 
+    from astropy.wcs import WCS
+    import skyplothelper as sph
 
 
-    return ccrs, cfeature, mo, np, plt, src
+    return WCS, ccrs, cfeature, mo, np, plt, sph, src
 
 
 @app.cell
@@ -41,7 +43,6 @@ def _(mo, src):
     ]
 
     get_observers, set_observers = mo.state(initial_observers)
-
     return get_observers, set_observers
 
 
@@ -56,7 +57,7 @@ def _(get_observers, mo):
 
     location_radio = mo.ui.radio(
         options=observer_options,
-        label="### Choose observer location",
+        label="### 1/3) Choose observer location",
     )
     return (location_radio,)
 
@@ -120,7 +121,6 @@ def _(get_observers, mo):
         value=tabs_option1_str, 
         orientation="vertical",
     )
-
     return (
         add_tabs,
         lat_lon_form,
@@ -164,29 +164,49 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
 
     def add_cartopy_features(ax, include_states=False): 
 
-        # Ocean 
+
+
+        ax.stock_img()
+        ax.coastlines()
+
+        # # Ocean 
+        # ax.add_feature(
+        #     cfeature.OCEAN,
+        #     facecolor="#DCEAF2",
+        #     zorder=0
+        # )
+
+        # Lakes 
         ax.add_feature(
-            cfeature.OCEAN,
-            facecolor="#DCEAF2",
-            zorder=0
+            cfeature.LAKES,
+            # facecolor="#DCEAF2",
+            # zorder=2
         )
 
-        # Land 
-        ax.add_feature(
-            cfeature.LAND,
-            facecolor="#F1EEE5",
-            edgecolor="#A6A39A",
-            linewidth=0.4,
-            zorder=1
-        )
+        # # Rivers
+        # ax.add_feature(
+        #     cfeature.RIVERS,
+        #     edgecolor="#DCEAF2",
+        #     linewidth=0.5,
+        #     zorder=2
+        # )
 
-        # Coastline 
-        ax.add_feature(
-            cfeature.COASTLINE,
-            edgecolor="#536575",
-            linewidth=1.2,
-            zorder=3
-        )
+        # # Land 
+        # ax.add_feature(
+        #     cfeature.LAND,
+        #     facecolor="#F1EEE5",
+        #     edgecolor="#A6A39A",
+        #     linewidth=0.4,
+        #     zorder=1
+        # )
+
+        # # Coastline 
+        # ax.add_feature(
+        #     cfeature.COASTLINE,
+        #     edgecolor="#536575",
+        #     linewidth=1.2,
+        #     zorder=3
+        # )
 
         # Country borders 
         ax.add_feature(
@@ -266,19 +286,25 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
 
 
 
-    def make_global_plot(ax):
+    def make_global_plot(ax, observer=None):
 
         add_cartopy_features(ax)
-        add_observer_marker(ax, observer) 
 
-        all_observers = get_observers() 
-        for unselected_observer in all_observers: 
-            add_observer_marker(ax, unselected_observer, color="dodgerblue", size=15, zorder=9)
+        add_observer_marker(ax, observer)
+
+        all_observers = get_observers()
+        for unselected_observer in all_observers:
+            add_observer_marker(
+                ax, unselected_observer,
+                color="dodgerblue", size=15, zorder=9
+            )
 
 
-
-
-    def make_local_plot(ax, width_miles=1000, height_miles=1000):
+    def make_local_plot(
+        ax, observer,
+        width_miles=1000,
+        height_miles=1000
+    ):
 
         width = width_miles * 1609.344
         height = height_miles * 1609.344
@@ -287,34 +313,63 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
         ax.set_ylim(-height / 2, height / 2)
 
         add_cartopy_features(ax, include_states=True)
-        add_observer_marker(ax, observer) 
 
-        all_observers = get_observers() 
-        for unselected_observer in all_observers: 
-            add_observer_marker(ax, unselected_observer, color="dodgerblue", size=15, zorder=9)
+        add_observer_marker(ax, observer)
 
-
-
+        all_observers = get_observers()
+        for unselected_observer in all_observers:
+            add_observer_marker(
+                ax, unselected_observer,
+                color="dodgerblue", size=15, zorder=9
+            )
 
 
     def make_observatory_figure(
-            observer, 
-            width_miles=1000,
-            height_miles=1000, 
-        ):
+        observer=None,
+        width_miles=1000,
+        height_miles=1000,
+        figure_width=10
+    ):
 
-        fig = plt.figure(figsize=(9, 6), facecolor="none")
+        # Determine whether we need one or two plots
+        has_local = observer is not None
 
-        # Define relative widths
-        gs = fig.add_gridspec(
-            1, 2,
-            width_ratios=[4, 2], 
-            wspace=0.01
+        # Calculate the ideal height of each map
+        global_height = figure_width / 2
+
+        local_height = figure_width * height_miles / width_miles
+
+        # Set figure dimensions
+        if has_local:
+            figure_height = global_height + local_height
+            height_ratios = [global_height, local_height]
+        else:
+            figure_height = global_height
+            height_ratios = [global_height]
+
+        fig = plt.figure(
+            figsize=(figure_width, figure_height),
+            facecolor="none"
         )
 
+        gs = fig.add_gridspec(
+            len(height_ratios), 1,
+            height_ratios=height_ratios,
+            hspace=0
+        )
+
+        # Global projection
         global_projection = ccrs.Mollweide()
 
-        if observer is not None:
+        axes = [
+            fig.add_subplot(gs[0, 0], projection=global_projection)
+        ]
+
+        # Global map
+        make_global_plot(axes[0], observer)
+
+        # Local projection and map (if observer provided)
+        if has_local:
 
             local_center_lat = observer.location.lat.deg
             local_center_lon = observer.location.lon.deg
@@ -324,34 +379,21 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
                 central_longitude=local_center_lon
             )
 
-            axes = [
-                fig.add_subplot(gs[0, 0], projection=global_projection),
-                fig.add_subplot(gs[0, 1], projection=local_projection)
-            ]
+            local_ax = fig.add_subplot(
+                gs[1, 0],
+                projection=local_projection
+            )
 
-        else:
-
-            axes = [
-                fig.add_subplot(gs[0, 0], projection=global_projection),
-            ]
-
-        # Global map
-        make_global_plot(
-            axes[0],
-        )
-
-        # Local map 
-        if observer is not None: 
             make_local_plot(
-                axes[1],
+                local_ax,
+                observer,
                 width_miles,
                 height_miles
             )
 
+            axes.append(local_ax)
 
         return fig, axes
-
-
 
 
 
@@ -359,10 +401,8 @@ def _(ccrs, cfeature, get_observers, location_radio, np, plt):
     fig, axes = make_observatory_figure(
         observer,
         width_miles=1000,
-        height_miles=1000
+        height_miles=500
     )
-
-
     return (fig,)
 
 
@@ -384,19 +424,125 @@ def _(add_tabs, fig, location_radio, mo):
             )
         ]
     )
-
     return
 
 
 @app.cell
-def _():
-    # To do: decide what to do if points are not on this side of the earth 
-
-    return
+def _(src):
+    # target = src.get_target(target_name="499")
+    target = src.get_target(target_name="Achernar")
+    return (target,)
 
 
 @app.cell
 def _():
+    # slider = mo.ui.slider(
+    #     start=0,
+    #     stop=100,
+    #     step=1,
+    #     value=0,
+    #     label="Select a value",
+    # )
+    # slider
+    return
+
+
+@app.cell(hide_code=True)
+def _(WCS):
+    # Define celestial coordinate system once
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---AIT", "DEC--AIT"]
+    w.wcs.crval = [180, 0]
+    w.wcs.crpix = [180, 90]
+    w.wcs.cdelt = [-1, 1]
+    w.wcs.cunit = ["deg", "deg"]
+    return (w,)
+
+
+@app.cell(hide_code=True)
+def _():
+    # # Create figure and draw constant background + reactive point
+    # fig2 = plt.figure(
+    #     figsize=(12, 7), 
+    #     facecolor="none"
+    # )
+    # ax = fig2.add_subplot(111, projection=w)
+    # ax.set_facecolor('black')
+
+    # ax.coords.grid(
+    #     color="#7a7a7a",
+    # )
+
+    # # sph.add_constellation_boundaries(ax)
+    # sph.add_constellation_lines(ax, color="white")
+    # sph.add_constellation_labels(ax, color="white")
+
+    # ax.plot(
+    #     target.ra,
+    #     target.dec,
+    #     transform=ax.get_transform("icrs"),
+    # )
+
+    # ax.scatter(target.ra, target.dec, transform=ax.get_transform("icrs"))
+
+    # fig2
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    # fig3 = plt.figure(figsize=(8,4))
+    # plt.xlim((0,slider.value))
+    # plt.show() 
+    return
+
+
+@app.cell
+def _(plt, sph, target, w):
+    from astropy.visualization.wcsaxes.frame import EllipticalFrame
+
+    fig2 = plt.figure(
+        figsize=(12, 7),
+        facecolor="none"
+    )
+
+    ax = fig2.add_subplot(
+        111,
+        projection=w,
+        frame_class=EllipticalFrame
+    )
+
+    ax.set_facecolor("none")
+
+    # Draw a black background clipped to the elliptical projection
+    from matplotlib.patches import Ellipse
+
+    background = Ellipse(
+        (0.5, 0.5), 1, 1,
+        transform=ax.transAxes,
+        facecolor="black",
+        edgecolor="none",
+        zorder=-100
+    )
+
+    ax.add_patch(background)
+
+    ax.coords.grid(color="#7a7a7a")
+
+    sph.add_constellation_lines(ax, color="white")
+    sph.add_constellation_labels(ax, color="tab:orange")
+
+
+
+
+
+    ax.scatter(
+        target.ra,
+        target.dec,
+        transform=ax.get_transform("icrs")
+    )
+
+    fig2
     return
 
 
