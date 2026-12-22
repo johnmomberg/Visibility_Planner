@@ -190,7 +190,7 @@
     },
     {
       "id": "3a04e096-6a05-4512-9628-7ba353a03637",
-      "code_hash": "3e71a87271a18af68bd34890422e91a5",
+      "code_hash": "cb8281326373741aa30d2541da0996b8",
       "outputs": [
         {
           "type": "data",
@@ -199,14 +199,7 @@
           }
         }
       ],
-      "console": [
-        {
-          "type": "stream",
-          "name": "stdout",
-          "text": "284.74003 -23.64936\n",
-          "mimetype": "text/plain"
-        }
-      ]
+      "console": []
     }
   ]
 }

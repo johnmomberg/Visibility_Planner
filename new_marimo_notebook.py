@@ -853,9 +853,6 @@ def _(selected_target):
     # Temp / testing 
 
 
-    print(selected_target["RA"][1], selected_target["DEC"][1]) 
-
-
     # sph.add_constellation_lines(ax, color="white")
     # sph.add_constellation_labels(ax, color="tab:orange")
 

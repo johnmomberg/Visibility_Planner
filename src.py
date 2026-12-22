@@ -20,6 +20,7 @@ import astroquery.jplhorizons
 import astroplan 
 import pytz 
 import timezonefinder as tzf 
+import time
 
 
 
@@ -30,7 +31,7 @@ import timezonefinder as tzf
 
 
 
-def interpolate_on_unit_sphere(alt_coarse, az_coarse, times_coarse, freq_fine):
+def interpolate_on_unit_sphere(jd_coarse, alt_coarse, az_coarse, samples_per_day_fine):
     """
     Interpolate angular coordinates on a sphere (such as RA/Dec or Lat/Long) 
     by converting them to Cartesian unit vectors (xyz) and interpolating 
@@ -43,29 +44,29 @@ def interpolate_on_unit_sphere(alt_coarse, az_coarse, times_coarse, freq_fine):
 
     Parameters
     ----------
-    alt_coarse : array-like
-        Altitude or latitude-like angular coordinate in degrees.
+    jd_coarse : array 
+        Array of julian dates, sampled at the coarse frequency 
 
-    az_coarse : array-like
-        Azimuth or longitude-like angular coordinate in degrees.
+    alt_coarse : array 
+        Array of altitude/latitude/declination sampled at the coarse frequency, in degrees 
 
-    times_coarse : array-like
-        Array of times corresponding to the coarse angular samples.
+    az_coarse : array 
+        Array of azimuth/longitude/right ascension sampled at the coarse frequency, in degrees 
 
-    freq_fine : str
-        Pandas frequency string specifying the interpolation cadence
-        (e.g. "5min", "2h", "0.5D", etc).
+    samples_per_day_fine : float 
+        The number of samples per day that you want the fine grid to have. 
+        Example: if you want every 30 minutes, use `samples_per_day_fine`=48 
 
     Returns
     -------
-    times_fine : pandas.DatetimeIndex
-        Fine interpolation time grid.
+    jd_fine : array 
+        Array of interpolated julian dates, sampled at the fine frequency  
 
-    alt_fine : ndarray
-        Interpolated altitude values in degrees.
+    alt_fine : array
+        Array of interpolated altitude/latitude/declination sampled at the fine frequency, in degrees 
 
-    az_fine : ndarray
-        Interpolated azimuth values in degrees on the interval [0, 360).
+    az_fine : array
+        Array of interpolated azimuth/longitude/right ascension sampled at the fine frequency, in degrees 
     """
 
     # Convert alt/az to x/y/z 
@@ -73,17 +74,11 @@ def interpolate_on_unit_sphere(alt_coarse, az_coarse, times_coarse, freq_fine):
     y_coarse = np.cos(alt_coarse*np.pi/180) * np.sin(az_coarse*np.pi/180)
     z_coarse = np.sin(alt_coarse*np.pi/180) 
 
-    # Convert times to Julian dates for the interpolation 
-    jd_coarse = astropy.time.Time(times_coarse).jd
-
-    # Generate fine grid of times and Julian dates 
-    times_fine = pd.date_range(times_coarse[0], times_coarse[-1], freq=freq_fine)
-    jd_fine = astropy.time.Time(times_fine).jd
-
     # Interpolate x(t), y(t), and z(t) from coarse to fine grid using cubic interpolations 
     x_interp_func = scipy.interpolate.interp1d(jd_coarse, x_coarse, kind='cubic')
     y_interp_func = scipy.interpolate.interp1d(jd_coarse, y_coarse, kind='cubic')
     z_interp_func = scipy.interpolate.interp1d(jd_coarse, z_coarse, kind='cubic')
+    jd_fine = np.arange(jd_coarse[0], jd_coarse[-1], 1/samples_per_day_fine)
     x_fine = x_interp_func(jd_fine)
     y_fine = y_interp_func(jd_fine)
     z_fine = z_interp_func(jd_fine)
@@ -97,7 +92,7 @@ def interpolate_on_unit_sphere(alt_coarse, az_coarse, times_coarse, freq_fine):
     # Convert back to altitude and azimuth 
     alt_fine = np.arcsin(z_fine) * 180/np.pi
     az_fine = np.arctan2(y_fine, x_fine) *180/np.pi % 360
-    return times_fine, alt_fine, az_fine 
+    return jd_fine, alt_fine, az_fine 
 
 
 
@@ -135,7 +130,7 @@ def get_observer(observatory_name=None, lat_long_tuple=None, alias=None):
 
     Returns
     -------
-    astroplan.Observer
+    Observer : astroplan.Observer
         Observer object with the following important properties: 
         - observer.name 
         - observer.location.lat.deg 
@@ -153,6 +148,8 @@ def get_observer(observatory_name=None, lat_long_tuple=None, alias=None):
         raise ValueError("Please provide either 'observatory_name' or 'lat_long_tuple'") 
     if observatory_name is not None and lat_long_tuple is not None: 
         raise ValueError("Cannot provide both 'observatory_name' AND 'lat_long_tuple'. Choose one or the other. ")
+
+    print("\n")
 
     # Look up latitude/longitude coords of a known observatory  
     if observatory_name is not None: 
@@ -184,7 +181,7 @@ def get_observer(observatory_name=None, lat_long_tuple=None, alias=None):
     observer_coord_str = f"{lat_str}, {lon_str}" 
     Observer.coord_str = observer_coord_str
     print(f"Created observer with name {Observer.name} and location {Observer.coord_str}")
-    
+    print("\n")
     return Observer 
 
 
@@ -256,8 +253,8 @@ def get_target(
 
     Returns
     -------
-    ephem 
-        Ephemeris of the target containing ra/dec positions over time 
+    ephem : astropy.table.Table
+        Table containing the target's ra/dec positions over time 
 
     Raises
     ------
@@ -279,7 +276,7 @@ def get_target(
     if sum(x is not None for x in (simbad_name, JPL_horizons_name, radec_str, radec_tuple_deg)) != 1:
         raise ValueError("Exactly one target input must be provided.") 
 
-
+    print("\n")
 
     # Decide on the dates/times to calculate the RA/dec on 
     start = pd.Timestamp(start_str, tz='UTC') 
@@ -380,7 +377,8 @@ Possible alternatives:
             id=JPL_horizons_name,
             epochs=epochs
         ).ephemerides() 
-
+        print("Target created successfully.")
+        print("\n")
         return ephem 
 
 
@@ -417,7 +415,8 @@ Possible alternatives:
     ephem['DEC'].unit = 'deg'
     ephem['RA_rate'].unit = 'arcsec / h'
     ephem['DEC_rate'].unit = 'arcsec / h'
-
+    print("Target created successfully.")
+    print("\n")
     return ephem 
 
 
@@ -434,109 +433,139 @@ Possible alternatives:
 
 
 
+# Rewrite docstring here 
+def calc_visibility(observer, target, samples_per_day_calc_altaz=24*2, samples_per_day_interp_altaz=24*30):
+    """
+    Calculate the altitude of a target and the Sun over time for a given observer.
 
-# def calc_visibility(observer, target, freq_calc_altaz="60min", freq_interp_altaz="5min"):
-#     """
-#     Calculate the altitude of a target and the Sun over time for a given observer.
+    1. Interpolate the target's RA/dec from input grid onto samples_per_day_calc_altaz grid  
+    2. Calculate alt/az of target, sun, and moon at all times in samples_per_day_calc_altaz grid 
+    3. Interpolates alt/az values onto a finer grid using samples_per_day_interp_altaz for smoother plots 
 
-#     1. Interpolate the target's RA/dec from daily grid onto freq_calc_altaz grid  
-#     2. Calculate altitude of target and sun at all times in freq_calc_altaz grid 
-#     3. Interpolates altitudes onto a finer grid using freq_interp_altaz for smoother plots 
+    Parameters
+    ----------
+    observer : astroplan.Observer
+        Observer object created using `get_observer` 
 
-#     Parameters
-#     ----------
-#     observer : Observer
-#         Observer object containing the observer's location.
-#     target : Target
-#         Target object containing:
-#             - ra : np.ndarray of RA values in degrees, one per day
-#             - dec : np.ndarray of Dec values in degrees, one per day
-#             - times : pd.DatetimeIndex of UTC timestamps, one per day 
-#     freq_calc_altaz: str 
-#         How often it calculates the altitude (coarse grid)
-#         Ex: "10min" = calculate target and sun altitudes every 10 minutes 
-#     freq_interp_altaz: str 
-#         The grid it interpolates the altitude onto for plots (fine grid)
-#         so that it doesn't calculate the altitude as often and saves time 
+    target : astropy.table.Table 
+        Astropy Table containing the following columns: 
+            target["datetime_jd"]: Julian dates that the target's RA/dec have been calculated on 
+            target["DEC"]: Target's declination values, in degrees, sampled at the times in the `datetime_jd` column 
+            target["RA"]: Target's right ascension values, in degrees, sampled at the times in the `datetime_jd` column
 
-#     Returns
-#     -------
-#     datetimes_utc_1d : pd.DatetimeIndex
-#         UTC timestamps at 10-minute intervals spanning the full date range.
-#     target_alt_1d : np.ndarray
-#         Altitude of the target in degrees at each timestamp.
-#     sun_alt_1d : np.ndarray
-#         Altitude of the Sun in degrees at each timestamp.
+    samples_per_day_calc_altaz : float 
+        How often to calculate the alt/az of the target, sun and moon, in samples per day. 
+        Example: if you want every 30 minutes, use `samples_per_day_calc_altaz`=48 
 
-#     Notes
-#     -----
-#     Interpolating RA/dec linearly over 1-day intervals introduces negligible
-#     error for most solar system bodies. The Moon is an exception and may
-#     require a finer RA/dec grid for accurate results.
-#     """
+    samples_per_day_interp_altaz : float  
+        Frequency to interpolate the alt/az values onto. Makes the final plot appear smoother. 
+        Example: if you want every 2 minutes, use `samples_per_day_interp_altaz`=24*30  
 
-#     # Interpolate RA/dec onto altitude times grid 
-#     print(f"Interpolating RA/dec onto {freq_calc_altaz} grid...") 
-#     times_calc_alt, dec_calc_alt, ra_calc_alt = interpolate_on_unit_sphere(
-#         alt_coarse=target.dec, 
-#         az_coarse=target.ra, 
-#         times_coarse=target.times, 
-#         freq_fine=freq_calc_altaz
-#     )
-#     print(f"RA/dec interpolated onto {freq_calc_altaz} grid.") 
+    Returns
+    -------
+    result : astropy.table.Table 
+        Astropy Table containing the following columns: 
+            result['datetime_jd': Julian dates that the values have been interpolated onto 
+            result['target_alt']: Target altitude values  
+            result['target_az']: Target azimuth values 
+            result['sun_alt']: Sun altitude values  
+            result['sun_az']: sun azimuth values 
+            result['moon_alt']: Moon altitude values 
+            result['moon_az']: Moon azimuth values 
+    """
 
-#     # Calculate alt/az frame 
-#     print("Calculating altaz_frame...")
-#     altaz_frame = astropy.coordinates.AltAz(obstime=astropy.time.Time(times_calc_alt), location=observer.location)
-#     print("altaz_frame calculated.")
+    print("\n")
 
-#     # Calculate target 
-#     print(f"Calculating target altitudes on {freq_calc_altaz} grid...")
-#     target_coords = astropy.coordinates.SkyCoord(ra=ra_calc_alt, dec=dec_calc_alt, unit="deg").transform_to(altaz_frame)
-#     print(f"Target altitudes calculated on {freq_calc_altaz} grid.")
+    # Interpolate RA/dec onto altitude times grid 
+    start_time = time.perf_counter()
+    print(f"Interpolating RA/dec onto grid with {samples_per_day_calc_altaz} samples per day...") 
+    jd_calc_alt, dec_calc_alt, ra_calc_alt = interpolate_on_unit_sphere(
+        jd_coarse=target["datetime_jd"], 
+        alt_coarse=target["DEC"], 
+        az_coarse=target["RA"], 
+        samples_per_day_fine=samples_per_day_calc_altaz
+    )
+    end_time = time.perf_counter() 
+    print(f"RA/dec interpolated onto grid with {samples_per_day_calc_altaz} samples per day. (Elapsed: {end_time-start_time:.3f} sec)") 
+    print("\n")
 
-#     # Interpolate target onto finer grid 
-#     print(f"Interpolating target altitudes onto {freq_interp_altaz} grid...") 
-#     datetimes_utc_1d, target_alt_1d, target_az_1d = interpolate_on_unit_sphere(
-#         alt_coarse=target_coords.alt.to_value(), 
-#         az_coarse=target_coords.az.to_value(), 
-#         times_coarse=times_calc_alt, 
-#         freq_fine=freq_interp_altaz, 
-#     )
-#     print(f"Target altitudes interpolated onto {freq_interp_altaz} grid.") 
+    # Calculate alt/az frame 
+    start_time = time.perf_counter()
+    print("Calculating altaz_frame...")
+    altaz_frame = astropy.coordinates.AltAz(
+        obstime=astropy.time.Time(jd_calc_alt, format='jd'),
+        location=observer.location
+    ) 
+    end_time = time.perf_counter() 
+    print(f"altaz_frame calculated (Elapsed: {end_time-start_time:.3f} sec)")
+    print("\n")
 
+    # Calculate target 
+    start_time = time.perf_counter()
+    print(f"Calculating target altitudes on grid with {samples_per_day_calc_altaz} samples per day...")
+    target_coords = astropy.coordinates.SkyCoord(ra=ra_calc_alt, dec=dec_calc_alt, unit="deg").transform_to(altaz_frame)
+    end_time = time.perf_counter() 
+    print(f"Target altitudes calculated on grid with {samples_per_day_calc_altaz} samples per day. (Elapsed: {end_time-start_time:.3f} sec)")
+    print("\n")
 
+    # Interpolate target onto finer grid 
+    start_time = time.perf_counter()
+    print(f"Interpolating target altitudes onto grid with {samples_per_day_interp_altaz} samples per day...") 
+    jd_1d, target_alt_1d, target_az_1d = interpolate_on_unit_sphere(
+        jd_coarse=jd_calc_alt, 
+        alt_coarse=target_coords.alt.to_value(), 
+        az_coarse=target_coords.az.to_value(), 
+        samples_per_day_fine=samples_per_day_interp_altaz, 
+    )
+    end_time = time.perf_counter() 
+    print(f"Target altitudes interpolated onto grid with {samples_per_day_interp_altaz} samples per day. (Elapsed: {end_time-start_time:.3f} sec)") 
+    print("\n")
 
-#     # Calculate sun and moon positions 
-#     print(f"Calculating sun and moon altitudes on {freq_calc_altaz} grid...")
-#     times = astropy.time.Time(times_calc_alt)
-#     sun  = astropy.coordinates.get_body('sun',  times)
-#     moon = astropy.coordinates.get_body('moon', times) 
-#     print(f"Sun and moon altitudes calculated on {freq_calc_altaz} grid.")
+    # Calculate sun and moon positions 
+    start_time = time.perf_counter() 
+    print(f"Calculating sun and moon altitudes on grid with {samples_per_day_calc_altaz} samples per day...")
+    times_calc_alt = astropy.time.Time(jd_calc_alt, format='jd')
+    sun  = astropy.coordinates.get_body('sun',  times_calc_alt).transform_to(altaz_frame) 
+    moon = astropy.coordinates.get_body('moon', times_calc_alt).transform_to(altaz_frame) 
+    end_time = time.perf_counter() 
+    print(f"Sun and moon altitudes calculated on grid with {samples_per_day_calc_altaz} samples per day. (Elapsed: {end_time-start_time:.3f} sec)")
+    print("\n")
 
-#     # Calculate lunar phase angle 
-#     elongation = sun.separation(moon)
-#     phase_angle = 180 - elongation.deg 
-    
-    
-    
-    
-#     # Calculate sun 
-#     print(f"Calculating Sun altitudes on {freq_calc_altaz} grid...")
-#     sun_coords = astropy.coordinates.get_sun(astropy.time.Time(times_calc_alt)).transform_to(altaz_frame) 
-#     print(f"Sun altitudes calculated on {freq_calc_altaz} grid.")
+    # Interplate sun and moon onto finer grid 
+    start_time = time.perf_counter() 
+    print(f"Interpolating sun and moon positions onto grid with {samples_per_day_interp_altaz} samples per day...")
+    _, sun_alt_1d, sun_az_1d = interpolate_on_unit_sphere(
+        jd_coarse=jd_calc_alt, 
+        alt_coarse=sun.alt.to_value(), 
+        az_coarse=sun.az.to_value(), 
+        samples_per_day_fine=samples_per_day_interp_altaz, 
+    )
+    _, moon_alt_1d, moon_az_1d = interpolate_on_unit_sphere(
+            jd_coarse=jd_calc_alt, 
+            alt_coarse=moon.alt.to_value(), 
+            az_coarse=moon.az.to_value(), 
+            samples_per_day_fine=samples_per_day_interp_altaz, 
+        )
+    end_time = time.perf_counter() 
+    print(f"Sun and moon positions interpolated onto grid with {samples_per_day_interp_altaz} samples per day. (Elapsed: {end_time-start_time:.3f} sec)")
+    print("\n")
 
-#     # Interpolate sun onto finer grid 
-#     print(f"Interpolating Sun altitudes onto {freq_interp_altaz} grid...")
-#     datetimes_utc_1d, sun_alt_1d, sun_az_1d = interpolate_on_unit_sphere(
-#         alt_coarse=sun_coords.alt.to_value(), 
-#         az_coarse=sun_coords.az.to_value(), 
-#         times_coarse=times_calc_alt, 
-#         freq_fine=freq_interp_altaz, 
-#     )
-#     print(f"Sun altitudes interpolated onto {freq_interp_altaz} grid.") 
+    # Return: sun posititon, moon position, target position, (alt and az for each), jd, times that can be plotted 
+    # (Add that last column to target as well)
 
-#     return datetimes_utc_1d, target_alt_1d, target_az_1d, sun_alt_1d 
+    result = astropy.table.Table({
+        'datetime_jd': jd_1d,
+        'target_alt': target_alt_1d,
+        'target_az': target_az_1d,
+        'sun_alt': sun_alt_1d,
+        'sun_az': sun_az_1d,
+        'moon_alt': moon_alt_1d,
+        'moon_az': moon_az_1d
+    }) 
+    print("Finished calculating visibility.")
+    print("\n") 
+    return result  
+
 
 
 
