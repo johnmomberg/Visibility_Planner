@@ -650,8 +650,8 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
         ra_range = np.linspace(0, 360, 1000)
         ax.plot(ra_range, np.zeros_like(ra_range), color="white", lw=0.6, transform=ccrs.PlateCarree())
 
-        # mark_all_targets(ax, selected_obs)
-        ax.scatter(selected_target["RA"], selected_target["DEC"], transform=ccrs.PlateCarree())
+        if selected_target is not None: 
+            ax.scatter(selected_target["RA"], selected_target["DEC"], transform=ccrs.PlateCarree())
 
 
 
@@ -804,9 +804,45 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
 
 
 @app.cell
+def _(selected_obs, selected_target, src):
+    # 12: Calculate visibility 
+
+    if selected_obs is not None and selected_target is not None: 
+        visibility_1d = src.calc_visibility(selected_obs, selected_target)
+        x_dates_1d, y_times_1d, target_alt_2d, local_times = src.reshape_altitude(visibility_1d["datetime_jd"], selected_obs, visibility_1d["target_alt"])
+        _, _, sun_alt_2d, _ = src.reshape_altitude(visibility_1d["datetime_jd"], selected_obs, visibility_1d["sun_alt"])
+
+
+    return sun_alt_2d, target_alt_2d, x_dates_1d, y_times_1d
+
+
+@app.cell
+def _(
+    selected_obs,
+    selected_target,
+    src,
+    sun_alt_2d,
+    target_alt_2d,
+    x_dates_1d,
+    y_times_1d,
+):
+    # 13: Create visibility plot 
+
+    if selected_obs is not None and selected_target is not None: 
+        fig_visibility = src.plot_visibility(x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d, selected_obs, selected_target, target_min_alt=15) 
+
+    else: 
+        fig_visibility = None 
+
+
+    return (fig_visibility,)
+
+
+@app.cell
 def _(
     fig_observer,
     fig_target,
+    fig_visibility,
     mo,
     observer_radio,
     observer_tabs,
@@ -841,7 +877,8 @@ def _(
             mo.accordion(
                 {"Add a target": target_tabs}, 
                 expanded=False 
-            )
+            ), 
+            fig_visibility, 
         ]
     )
 
