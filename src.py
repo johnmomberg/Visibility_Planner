@@ -74,24 +74,39 @@ def interpolate_on_unit_sphere(jd_coarse, alt_coarse, az_coarse, samples_per_day
     y_coarse = np.cos(alt_coarse*np.pi/180) * np.sin(az_coarse*np.pi/180)
     z_coarse = np.sin(alt_coarse*np.pi/180) 
 
+    # Subtract a constant value from all JD's so that they range from 0 to 730, rather than 2,000,000 to 2,000,730 
+    # This is necessary in order to prevent floating point precision from creating times that are not exactly what they should be 
+    t0 = jd_coarse[0]
+    jd_coarse_relative = jd_coarse - t0
+    jd_fine_relative = np.arange(
+        jd_coarse_relative[0],
+        jd_coarse_relative[-1],
+        1 / samples_per_day_fine
+    )
+    
     # Interpolate x(t), y(t), and z(t) from coarse to fine grid using cubic interpolations 
-    x_interp_func = scipy.interpolate.interp1d(jd_coarse, x_coarse, kind='cubic')
-    y_interp_func = scipy.interpolate.interp1d(jd_coarse, y_coarse, kind='cubic')
-    z_interp_func = scipy.interpolate.interp1d(jd_coarse, z_coarse, kind='cubic')
-    jd_fine = np.arange(jd_coarse[0], jd_coarse[-1], 1/samples_per_day_fine)
-    x_fine = x_interp_func(jd_fine)
-    y_fine = y_interp_func(jd_fine)
-    z_fine = z_interp_func(jd_fine)
+    x_interp_func = scipy.interpolate.interp1d(jd_coarse_relative, x_coarse, kind='cubic')
+    y_interp_func = scipy.interpolate.interp1d(jd_coarse_relative, y_coarse, kind='cubic')
+    z_interp_func = scipy.interpolate.interp1d(jd_coarse_relative, z_coarse, kind='cubic')
 
+    # Use relative JD in the interpolation 
+    x_fine = x_interp_func(jd_fine_relative)
+    y_fine = y_interp_func(jd_fine_relative)
+    z_fine = z_interp_func(jd_fine_relative)
+        
     # Normalize the new x/y/z so that it lands on a sphere of radius r=1 
     norm = np.sqrt(x_fine**2 + y_fine**2 + z_fine**2)
     x_fine = x_fine/norm 
     y_fine = y_fine/norm 
     z_fine = z_fine/norm 
 
+    # Convert from relative JD back to actual JD 
+    jd_fine = jd_fine_relative + t0
+    
     # Convert back to altitude and azimuth 
     alt_fine = np.arcsin(z_fine) * 180/np.pi
     az_fine = np.arctan2(y_fine, x_fine) *180/np.pi % 360
+    
     return jd_fine, alt_fine, az_fine 
 
 
@@ -438,7 +453,7 @@ Possible alternatives:
 
 
 # Rewrite docstring here 
-def calc_visibility(observer, target, samples_per_day_calc_altaz=24*2, samples_per_day_interp_altaz=24*30):
+def calc_visibility(observer, target, samples_per_day_calc_altaz=24, samples_per_day_interp_altaz=24*12):
     """
     Calculate the altitude of a target and the Sun over time for a given observer.
 
@@ -634,6 +649,9 @@ def reshape_altitude(jd_1d, observer, alt_1d):
     times_utc = astropy.time.Time(jd_1d, format='jd', scale='utc').to_datetime()
     times_utc = pd.DatetimeIndex(times_utc).tz_localize('UTC')
 
+    # Round to nearest millisecond 
+    times_utc = times_utc.round('ms')
+
     # Convert UTC timestamps to local time
     local_times = times_utc.tz_convert(observer.timezone) 
 
@@ -671,7 +689,7 @@ def reshape_altitude(jd_1d, observer, alt_1d):
             alt_2d[row, col] = alt
 
 
-    return x_dates_1d, y_times_1d, alt_2d 
+    return x_dates_1d, y_times_1d, alt_2d, local_times 
 
 
 
@@ -682,81 +700,81 @@ def reshape_altitude(jd_1d, observer, alt_1d):
 
 
 
-# # Add a box inside the colorbar to show the range of values it reaches, while keeping the vmin and vmax of the plot the same 
-# def add_colorbar_range(cbar_min, cbar_max, img_min, img_max, mappable): 
+# Add a box inside the colorbar to show the range of values it reaches, while keeping the vmin and vmax of the plot the same 
+def add_colorbar_range(cbar_min, cbar_max, img_min, img_max, mappable): 
 
-#     # Initialize colorbar, remove default border     
-#     cbar = plt.colorbar(mappable=mappable, aspect=15, pad=0.005)
-#     cbar.outline.set_visible(False)
+    # Initialize colorbar, remove default border     
+    cbar = plt.colorbar(mappable=mappable, aspect=15, pad=0.005)
+    cbar.outline.set_visible(False)
 
-#     # Y axis uses data coords; x axis uses fig coords (0=left side, 1=right side), but without needing to transform 
-#     cbar_ax = cbar.ax
-#     cbar_ax.set_ylim(cbar_min, cbar_max)
-#     cbar_ax.set_xlim(0, 1)
+    # Y axis uses data coords; x axis uses fig coords (0=left side, 1=right side), but without needing to transform 
+    cbar_ax = cbar.ax
+    cbar_ax.set_ylim(cbar_min, cbar_max)
+    cbar_ax.set_xlim(0, 1)
     
-#     # Create white regions to block the unreached colors
-#     gap_width = 0.1
-#     bottom_left_blocker = mpatches.Rectangle( 
-#         xy=(0, cbar_min), 
-#         width=gap_width, 
-#         height=img_min-cbar_min, 
-#         facecolor="white", 
-#         linewidth=0, 
-#         edgecolor="none", 
-#         zorder=3, 
-#     )
-#     cbar_ax.add_patch(bottom_left_blocker)
+    # Create white regions to block the unreached colors
+    gap_width = 0.1
+    bottom_left_blocker = mpatches.Rectangle( 
+        xy=(0, cbar_min), 
+        width=gap_width, 
+        height=img_min-cbar_min, 
+        facecolor="white", 
+        linewidth=0, 
+        edgecolor="none", 
+        zorder=3, 
+    )
+    cbar_ax.add_patch(bottom_left_blocker)
 
-#     bottom_right_blocker = mpatches.Rectangle( 
-#         xy=(1-gap_width, cbar_min), 
-#         width=gap_width, 
-#         height=img_min-cbar_min, 
-#         facecolor="white", 
-#         linewidth=0, 
-#         edgecolor="none", 
-#         zorder=3, 
-#     )
-#     cbar_ax.add_patch(bottom_right_blocker)
+    bottom_right_blocker = mpatches.Rectangle( 
+        xy=(1-gap_width, cbar_min), 
+        width=gap_width, 
+        height=img_min-cbar_min, 
+        facecolor="white", 
+        linewidth=0, 
+        edgecolor="none", 
+        zorder=3, 
+    )
+    cbar_ax.add_patch(bottom_right_blocker)
 
-#     top_left_blocker = mpatches.Rectangle( 
-#         xy=(0, img_max), 
-#         width=gap_width, 
-#         height=cbar_max-img_max, 
-#         facecolor="white", 
-#         linewidth=0, 
-#         edgecolor="none", 
-#         zorder=3, 
-#     )
-#     cbar_ax.add_patch(top_left_blocker)
+    top_left_blocker = mpatches.Rectangle( 
+        xy=(0, img_max), 
+        width=gap_width, 
+        height=cbar_max-img_max, 
+        facecolor="white", 
+        linewidth=0, 
+        edgecolor="none", 
+        zorder=3, 
+    )
+    cbar_ax.add_patch(top_left_blocker)
 
-#     top_right_blocker = mpatches.Rectangle( 
-#         xy=(1-gap_width, img_max), 
-#         width=gap_width, 
-#         height=cbar_max-img_max, 
-#         facecolor="white", 
-#         linewidth=0, 
-#         edgecolor="none", 
-#         zorder=3, 
-#     )
-#     cbar_ax.add_patch(top_right_blocker)
+    top_right_blocker = mpatches.Rectangle( 
+        xy=(1-gap_width, img_max), 
+        width=gap_width, 
+        height=cbar_max-img_max, 
+        facecolor="white", 
+        linewidth=0, 
+        edgecolor="none", 
+        zorder=3, 
+    )
+    cbar_ax.add_patch(top_right_blocker)
 
-#     # Black border around highlighted region
-#     border_left_offset = 0.02
-#     border = mpatches.Rectangle(
-#         xy=(border_left_offset, img_min), 
-#         width=1-2*border_left_offset, 
-#         height=img_max-img_min, 
-#         facecolor="none", 
-#         linewidth=1.25, 
-#         edgecolor="black", 
-#         zorder=4, 
-#     )
-#     cbar_ax.add_patch(border)
+    # Black border around highlighted region
+    border_left_offset = 0.02
+    border = mpatches.Rectangle(
+        xy=(border_left_offset, img_min), 
+        width=1-2*border_left_offset, 
+        height=img_max-img_min, 
+        facecolor="none", 
+        linewidth=1.25, 
+        edgecolor="black", 
+        zorder=4, 
+    )
+    cbar_ax.add_patch(border)
 
-#     # Remove ticks (they look like minus signs)  
-#     cbar_ax.tick_params(axis='both', length=0)
+    # Remove ticks (they look like minus signs)  
+    cbar_ax.tick_params(axis='both', length=0)
 
-#     return cbar 
+    return cbar 
 
 
 
@@ -772,8 +790,8 @@ def plot_visibility(
         y_times_1d, 
         target_alt_2d, 
         sun_alt_2d, 
-        target, 
         observer, 
+        target, 
         target_min_alt=25, 
         sun_max_alt=-6
     ):
@@ -871,8 +889,8 @@ def plot_visibility(
     ax.yaxis.set_major_locator(mdates.HourLocator(interval=2)) 
     ax.yaxis.set_minor_locator(mdates.HourLocator(interval=1)) 
 
-    # Title    
-    ax.set_title(f"Observer: {observer.name} ({observer.coord_str}) \nTarget: {target.name} ({target.coord_str})")
+    # Title 
+    ax.set_title(f"Observer: {observer.name} ({observer.coord_str}) \nTarget: {target["targetname"][0]}")
 
 
 
@@ -963,10 +981,10 @@ def plot_visibility(
         zorder=4,
     )
 
-    # # Colorbar     
-    # target_cbar = add_colorbar_range(cbar_min=0, cbar_max=90, img_min=np.nanmin(Z), img_max=np.nanmax(Z), mappable=target_alt_plot)
-    # target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
-    # target_cbar.ax.xaxis.set_label_position('bottom')
+    # Colorbar     
+    target_cbar = add_colorbar_range(cbar_min=0, cbar_max=90, img_min=np.nanmin(Z), img_max=np.nanmax(Z), mappable=target_alt_plot)
+    target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
+    target_cbar.ax.xaxis.set_label_position('bottom')
 
 
 
