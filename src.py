@@ -377,6 +377,9 @@ Possible alternatives:
             id=JPL_horizons_name,
             epochs=epochs
         ).ephemerides() 
+
+        # ephem['datetime_test'] = radec_times 
+
         print("Target created successfully.")
         print("\n")
         return ephem 
@@ -405,6 +408,7 @@ Possible alternatives:
     ephem = astropy.table.Table()
     ephem['targetname'] = [alias] * num_points 
     ephem['datetime_str'] = radec_times.strftime('%Y-%b-%d %H:%M').to_numpy()
+    # ephem['datetime_test'] = radec_times 
     ephem['datetime_jd'] = astropy.time.Time(radec_times.to_pydatetime()).jd
     ephem['RA'] = np.full(num_points, ra)
     ephem['DEC'] = np.full(num_points, dec)
@@ -576,82 +580,98 @@ def calc_visibility(observer, target, samples_per_day_calc_altaz=24*2, samples_p
 
 
 
-# def reshape_altitude(observer, times_1d, alt_1d):
-#     """
-#     Reshape a 1D array of altitudes into a 2D grid suitable for pcolormesh.
+def reshape_altitude(jd_1d, observer, alt_1d):
+    """
+    Reshape a 1D array of altitudes into a 2D grid suitable for pcolormesh.
 
-#     Converts UTC times to the observer's local timezone, then maps each
-#     (date, time-of-day) pair to a position in a 2D grid where the x axis
-#     is date and the y axis is local time running from noon to noon rather
-#     than midnight to midnight. This noon-to-noon convention keeps each
-#     observing night in a single contiguous column rather than split across
-#     two calendar dates.
+    1. Convert Julian dates to UTC timestamps 
+    2. Convert UTC time to local times, depending on observer's timezone 
+    3. Map each point in the 1D array to a position in a 2D array where 
+       the X axis is date and the Y axis is local time, running from 
+       noon to noon (rather than midnight to midnight). 
+       
+    This noon-to-noon convention means that a single night's worth of 
+    observing can all appear in the same column, rather than being split 
+    into two columns by local midnight. 
 
-#     Daylight savings time transitions are handled gracefully: 
-#     during spring-forward, the one missing hour maps to NaN in the grid; 
-#     during fall-back, the duplicate hour is overwritten with the later value. 
+    How does daylights savings time work? 
+    During spring-forward, the one missing hour maps to NaN in the grid; 
+    During fall-back, the duplicate hour is overwritten with the later value. 
 
-#     Parameters
-#     ----------
-#     observer : Observer
-#         Observer object containing the observer's timezone.
-#     times_1d : pd.DatetimeIndex
-#         UTC timestamps at regular intervals (e.g. 10-minute spacing).
-#     alt_1d : np.ndarray
-#         Altitude values in degrees, one per timestamp in times_1d.
+    Parameters
+    ----------
+    jd_1d : array 
+        Array of Julian dates. I.e., from result["datetime_jd"] if 
+        result = calc_visibility(...) 
 
-#     Returns
-#     -------
-#     x_dates_1d : pd.DatetimeIndex
-#         Unique local dates, timezone-aware, for use as the pcolormesh x axis.
-#     y_times_1d : np.ndarray of pd.Timestamp
-#         Unique local times-of-day expressed as timestamps on an arbitrary
-#         reference date, running from noon to noon, for use as the pcolormesh
-#         y axis.
-#     alt_2d : np.ndarray
-#         2D array of shape (n_times_per_day, n_dates) containing altitude
-#         values in degrees. NaN where no data exists (e.g. DST spring-forward).
+    observer : Observer
+        Observer object containing the observer's timezone as observer.timezone. 
 
-#     Notes
-#     -----
-#     The reference date used for y_times_1d is arbitrary since only the time
-#     component is displayed on the plot axis.
-#     """
-#     # Convert to local time 
-#     local_times = times_1d.tz_convert(observer.timezone)
+    alt_1d : np.ndarray
+        Altitude values in degrees, one per timestamp in jd_1d.
 
-#     # Create 1d arrays of dates and times (x and y axes on plot)
-#     unique_dates = np.unique(local_times.date)
-#     unique_times = np.unique(local_times.time) 
+    Returns
+    -------
+    x_dates_1d : pd.DatetimeIndex
+        Unique local dates, timezone-aware, for use as the pcolormesh x axis. 
 
-#     # Roll times array over so that it goes noon-noon instead of midnight-midnight
-#     noon_idx = np.where(unique_times == dt.time(hour=12, minute=0, second=0, microsecond=0))[0]
-#     unique_times = np.roll(unique_times, -noon_idx)
+    y_times_1d : np.ndarray of pd.Timestamp
+        Unique local times-of-day expressed as timestamps on an arbitrary
+        reference date, running from noon to noon, for use as the pcolormesh
+        y axis. 
+        
+    alt_2d : np.ndarray
+        2D array of shape (n_times_per_day, n_dates) containing altitude
+        values in degrees. NaN where no data exists (e.g. DST spring-forward).
+
+    Notes
+    -----
+    The reference date used for y_times_1d is arbitrary since only the time
+    component is displayed on the plot axis.
+    """
+
+    # Convert Julian dates to UTC timestamps
+    times_utc = astropy.time.Time(jd_1d, format='jd', scale='utc').to_datetime()
+    times_utc = pd.DatetimeIndex(times_utc).tz_localize('UTC')
+
+    # Convert UTC timestamps to local time
+    local_times = times_utc.tz_convert(observer.timezone) 
+
+    # Create 1d arrays of dates and times (x and y axes on plot)
+    unique_dates = np.unique(local_times.date)
+    unique_times = np.unique(local_times.time) 
+
+    # Roll times array over so that it goes noon-noon instead of midnight-midnight
+    noon_idx = np.where(unique_times == dt.time(hour=12, minute=0, second=0, microsecond=0))[0]
+    unique_times = np.roll(unique_times, -noon_idx)
+
+    # Convert unique_dates and unique_times to things that can be plotted 
+    x_dates_1d = pd.DatetimeIndex(unique_dates, tz=str(observer.timezone))
+
+    # Reference date is arbitrary since we're only showing the time on the plot anyway 
+    ref_date = pd.Timestamp("2025-12-15 00:00:00", tz=str(observer.timezone))  
+
+    y_times_1d = np.array([
+        ref_date + dt.timedelta(hours=t.hour + (24 if t.hour < 12 else 0), minutes=t.minute, seconds=t.second)
+        for t in unique_times
+    ]) 
+
+    # Build lookup dictionaries for fast indexing
+    date_to_idx = {d: i for i, d in enumerate(unique_dates)}
+    hour_to_idx = {t: i for i, t in enumerate(unique_times)}
+
+    # Initialize grid with NaN
+    alt_2d = np.full((len(unique_times), len(unique_dates)), np.nan)
+
+    # Fill grid
+    for i, (lt, alt) in enumerate(zip(local_times, alt_1d)):
+        row = hour_to_idx.get(lt.time())
+        col = date_to_idx.get(lt.date())
+        if row is not None and col is not None:
+            alt_2d[row, col] = alt
 
 
-#     # Build lookup dictionaries for fast indexing
-#     date_to_idx = {d: i for i, d in enumerate(unique_dates)}
-#     hour_to_idx = {t: i for i, t in enumerate(unique_times)}
-
-#     # Initialize grid with NaN
-#     alt_2d = np.full((len(unique_times), len(unique_dates)), np.nan)
-
-#     # Fill grid
-#     for i, (lt, alt) in enumerate(zip(local_times, alt_1d)):
-#         row = hour_to_idx.get(lt.time())
-#         col = date_to_idx.get(lt.date())
-#         if row is not None and col is not None:
-#             alt_2d[row, col] = alt
-
-#     # Convert unique_dates and unique_times to things that can be plotted 
-#     x_dates_1d = pd.DatetimeIndex(unique_dates, tz=str(observer.timezone))
-#     # Reference date is arbitrary since we're only showing the time on the plot anyway 
-#     ref_date = pd.Timestamp("2025-12-15 00:00:00", tz=str(observer.timezone))  
-#     y_times_1d = np.array([
-#         ref_date + dt.timedelta(hours=t.hour + (24 if t.hour < 12 else 0), minutes=t.minute, seconds=t.second)
-#         for t in unique_times
-#     ])
-#     return x_dates_1d, y_times_1d, alt_2d 
+    return x_dates_1d, y_times_1d, alt_2d 
 
 
 
@@ -747,238 +767,238 @@ def calc_visibility(observer, target, samples_per_day_calc_altaz=24*2, samples_p
 
 
 
-# def plot_visibility(
-#         x_dates_1d, 
-#         y_times_1d, 
-#         target_alt_2d, 
-#         sun_alt_2d, 
-#         target, 
-#         observer, 
-#         target_min_alt=25, 
-#         sun_max_alt=-6
-#     ):
-#     """
-#     Plot a 2D visibility map showing when a target is observable over a two-year period.
+def plot_visibility(
+        x_dates_1d, 
+        y_times_1d, 
+        target_alt_2d, 
+        sun_alt_2d, 
+        target, 
+        observer, 
+        target_min_alt=25, 
+        sun_max_alt=-6
+    ):
+    """
+    Plot a 2D visibility map showing when a target is observable over a two-year period.
 
-#     The x axis represents date and the y axis represents local time of day,
-#     running from noon to noon to keep each observing night in a single contiguous
-#     column. The plot consists of three layered components:
+    The x axis represents date and the y axis represents local time of day,
+    running from noon to noon to keep each observing night in a single contiguous
+    column. The plot consists of three layered components:
 
-#     1. **Twilight background**
-#        Colored bands indicating solar altitude ranges:
-#        - Full night:              Sun < -18°
-#        - Astronomical twilight:  -18° ≤ Sun < -12°
-#        - Nautical twilight:      -12° ≤ Sun < -6°
-#        - Civil twilight:          -6° ≤ Sun < 0°
-#        - Civil daylight:           0° ≤ Sun < 6°
-#        - Nautical daylight:        6° ≤ Sun < 12°
-#        - Astronomical daylight:   12° ≤ Sun < 18°
-#        - Full day:               Sun ≥ 18°
+    1. **Twilight background**
+       Colored bands indicating solar altitude ranges:
+       - Full night:              Sun < -18°
+       - Astronomical twilight:  -18° ≤ Sun < -12°
+       - Nautical twilight:      -12° ≤ Sun < -6°
+       - Civil twilight:          -6° ≤ Sun < 0°
+       - Civil daylight:           0° ≤ Sun < 6°
+       - Nautical daylight:        6° ≤ Sun < 12°
+       - Astronomical daylight:   12° ≤ Sun < 18°
+       - Full day:               Sun ≥ 18°
 
-#     2. **Target visibility mask**
-#        Semi-transparent black overlay showing when the target is above
-#        `target_min_alt`, regardless of Sun position. A solid black contour
-#        marks the boundary.
+    2. **Target visibility mask**
+       Semi-transparent black overlay showing when the target is above
+       `target_min_alt`, regardless of Sun position. A solid black contour
+       marks the boundary.
 
-#     3. **Target altitude colormap**
-#        Grayscale shading showing the target's altitude, masked to only appear
-#        where both conditions are met:
-#        - target_alt > target_min_alt (target is above minimum altitude)
-#        - sun_alt <= sun_max_alt (Sun is below the maximum allowed altitude)
-#        A red contour marks the boundary of this region, and a dashed green
-#        line on the colorbar indicates the target's maximum altitude.
+    3. **Target altitude colormap**
+       Grayscale shading showing the target's altitude, masked to only appear
+       where both conditions are met:
+       - target_alt > target_min_alt (target is above minimum altitude)
+       - sun_alt <= sun_max_alt (Sun is below the maximum allowed altitude)
+       A red contour marks the boundary of this region, and a dashed green
+       line on the colorbar indicates the target's maximum altitude.
 
-#     Parameters
-#     ----------
-#     x_dates_1d : pd.DatetimeIndex
-#         Timezone-aware dates for the x axis, one per day.
-#     y_times_1d : np.ndarray of pd.Timestamp
-#         Local times-of-day for the y axis, running noon to noon, expressed
-#         as timestamps on an arbitrary reference date.
-#     target_alt_2d : np.ndarray
-#         2D array of shape (n_times_per_day, n_dates) containing target
-#         altitude in degrees.
-#     sun_alt_2d : np.ndarray
-#         2D array of shape (n_times_per_day, n_dates) containing Sun
-#         altitude in degrees.
-#     target : Target
-#         Target object providing target.name and target.coord_str for the
-#         plot title.
-#     observer : Observer
-#         Observer object providing observer.name, observer.coord_str, and
-#         observer.timezone for the plot title and y axis label.
-#     target_min_alt : float, optional
-#         Minimum target altitude in degrees to consider the target observable.
-#         Default is 25°.
-#     sun_max_alt : float, optional
-#         Maximum Sun altitude in degrees to consider it sufficiently dark.
-#         Default is -6° (civil twilight).
+    Parameters
+    ----------
+    x_dates_1d : pd.DatetimeIndex
+        Timezone-aware dates for the x axis, one per day.
+    y_times_1d : np.ndarray of pd.Timestamp
+        Local times-of-day for the y axis, running noon to noon, expressed
+        as timestamps on an arbitrary reference date.
+    target_alt_2d : np.ndarray
+        2D array of shape (n_times_per_day, n_dates) containing target
+        altitude in degrees.
+    sun_alt_2d : np.ndarray
+        2D array of shape (n_times_per_day, n_dates) containing Sun
+        altitude in degrees.
+    target : Target
+        Target object providing target.name and target.coord_str for the
+        plot title.
+    observer : Observer
+        Observer object providing observer.name, observer.coord_str, and
+        observer.timezone for the plot title and y axis label.
+    target_min_alt : float, optional
+        Minimum target altitude in degrees to consider the target observable.
+        Default is 25°.
+    sun_max_alt : float, optional
+        Maximum Sun altitude in degrees to consider it sufficiently dark.
+        Default is -6° (civil twilight).
 
-#     Returns
-#     -------
-#     fig : matplotlib.figure.Figure
-#         The completed figure, which can be saved or displayed by the caller.
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        The completed figure, which can be saved or displayed by the caller.
 
-#     Example
-#     -------
-#     >>> datetimes_utc_1d, target_alt_1d, sun_alt_1d = src.calc_visibility(observer, target)
-#     >>> x_dates, y_times, sun_alt_2d = src.reshape_altitude(observer, datetimes_utc_1d, sun_alt_1d)
-#     >>> x_dates, y_times, target_alt_2d = src.reshape_altitude(observer, datetimes_utc_1d, target_alt_1d)
-#     >>> fig = src.plot_visibility(x_dates, y_times, target_alt_2d, sun_alt_2d, target, observer)
-#     """
+    Example
+    -------
+    >>> datetimes_utc_1d, target_alt_1d, sun_alt_1d = src.calc_visibility(observer, target)
+    >>> x_dates, y_times, sun_alt_2d = src.reshape_altitude(observer, datetimes_utc_1d, sun_alt_1d)
+    >>> x_dates, y_times, target_alt_2d = src.reshape_altitude(observer, datetimes_utc_1d, target_alt_1d)
+    >>> fig = src.plot_visibility(x_dates, y_times, target_alt_2d, sun_alt_2d, target, observer)
+    """
 
-#     # Create figure 
-#     fig, ax = plt.subplots(figsize=(16,10))
+    # Create figure 
+    fig, ax = plt.subplots(figsize=(16,10))
 
-#     # X-axis: Dates   
-#     ax.set_xlabel("Date of observation") 
-#     ax.set_xlim(x_dates_1d[0], x_dates_1d[-1]) 
-#     ax.xaxis.set_major_formatter(mdates.DateFormatter('%b %d\n%Y'))
-#     ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=8, maxticks=20))
-
-
-
-#     # Y-axis: Local time  
-#     def time_formatter(x, pos):
-#         var = mdates.num2date(x, tz=pytz.timezone(str(observer.timezone)))
-#         hour = var.hour % 12
-#         if hour == 0:
-#             hour = 12
-#         suffix = "AM" if var.hour < 12 else "PM"
-#         return f"{hour} {suffix}"
-#     ax.yaxis.set_major_formatter(mticker.FuncFormatter(time_formatter))
-#     ax.set_ylabel(f"Local time ({str(observer.timezone)})") 
-#     ax.yaxis.set_major_locator(mdates.HourLocator(interval=2)) 
-#     ax.yaxis.set_minor_locator(mdates.HourLocator(interval=1)) 
-
-#     # Title    
-#     ax.set_title(f"Observer: {observer.name} ({observer.coord_str}) \nTarget: {target.name} ({target.coord_str})")
+    # X-axis: Dates   
+    ax.set_xlabel("Date of observation") 
+    ax.set_xlim(x_dates_1d[0], x_dates_1d[-1]) 
+    ax.xaxis.set_major_formatter(mdates.DateFormatter('%b %d\n%Y'))
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=8, maxticks=20))
 
 
 
-#     # 1: Twilight levels (ignore target)
-#     levels = [-90, -18, -12, -6, 0, 6, 12, 18, 90]
-#     base_night = mcolors.to_rgba("cornflowerblue")
-#     base_day = mcolors.to_rgba("gold")
-#     colors = [
-#         (*base_night[:3], 1.0),
-#         (*base_night[:3], 0.7),
-#         (*base_night[:3], 0.4),
-#         (*base_night[:3], 0.2),
-#         (*base_day[:3], 0.2),
-#         (*base_day[:3], 0.4),
-#         (*base_day[:3], 0.7),
-#         (*base_day[:3], 1.0),
-#     ]
+    # Y-axis: Local time  
+    def time_formatter(x, pos):
+        var = mdates.num2date(x, tz=pytz.timezone(str(observer.timezone)))
+        hour = var.hour % 12
+        if hour == 0:
+            hour = 12
+        suffix = "AM" if var.hour < 12 else "PM"
+        return f"{hour} {suffix}"
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(time_formatter))
+    ax.set_ylabel(f"Local time ({str(observer.timezone)})") 
+    ax.yaxis.set_major_locator(mdates.HourLocator(interval=2)) 
+    ax.yaxis.set_minor_locator(mdates.HourLocator(interval=1)) 
 
-#     # Interior: blue to yellow background gradient 
-#     twilight_levels_plot = ax.contourf(
-#         x_dates_1d,
-#         y_times_1d,
-#         sun_alt_2d, 
-#         levels=levels,
-#         colors=colors, 
-#     )
-
-#     # Color bar 
-#     twilight_cbar = plt.colorbar(mappable=twilight_levels_plot, pad=-0.06)
-#     twilight_cbar.ax.text(0.5, -60, "Night", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.text(0.5, -15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.text(0.5, -9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.text(0.5, -3, "Civil", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.text(0.5, 3, "Civl", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.text(0.5, 9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.text(0.5, 15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, rotation=90, ha="center", va="center")
-#     twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
-#     twilight_cbar.ax.xaxis.set_label_position('bottom')
-
-#     # 2: Target visibility binary (ignore sun, just show if the target is up or not)
-
-#     # Interior: use low alpha so that you can see the twilight colors through it 
-#     levels = [target_min_alt, 90] 
-#     colors = [(*mcolors.to_rgba("black")[:3], 0.15)]
-#     ax.contourf(
-#         x_dates_1d,
-#         y_times_1d,
-#         target_alt_2d,  
-#         levels=levels,
-#         colors=colors, 
-#     )
-
-#     # Border: 
-#     ax.contour(
-#         x_dates_1d,
-#         y_times_1d,
-#         target_alt_2d,  
-#         levels=levels,
-#         colors="black", 
-#         linewidths=1, 
-#         zorder=5, 
-#     )
+    # Title    
+    ax.set_title(f"Observer: {observer.name} ({observer.coord_str}) \nTarget: {target.name} ({target.coord_str})")
 
 
 
-#     # 3: Target altitude colormap 
+    # 1: Twilight levels (ignore target)
+    levels = [-90, -18, -12, -6, 0, 6, 12, 18, 90]
+    base_night = mcolors.to_rgba("cornflowerblue")
+    base_day = mcolors.to_rgba("gold")
+    colors = [
+        (*base_night[:3], 1.0),
+        (*base_night[:3], 0.7),
+        (*base_night[:3], 0.4),
+        (*base_night[:3], 0.2),
+        (*base_day[:3], 0.2),
+        (*base_day[:3], 0.4),
+        (*base_day[:3], 0.7),
+        (*base_day[:3], 1.0),
+    ]
 
-#     # Display altitude only where target is up and sun is down
-#     visible = (target_alt_2d > target_min_alt) & (sun_alt_2d <= sun_max_alt)
+    # Interior: blue to yellow background gradient 
+    twilight_levels_plot = ax.contourf(
+        x_dates_1d,
+        y_times_1d,
+        sun_alt_2d, 
+        levels=levels,
+        colors=colors, 
+    )
 
-#     # Mask values that should not be displayed
-#     Z = np.ma.masked_where(~visible, target_alt_2d)
+    # Color bar 
+    twilight_cbar = plt.colorbar(mappable=twilight_levels_plot, pad=-0.06)
+    twilight_cbar.ax.text(0.5, -60, "Night", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.text(0.5, -15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.text(0.5, -9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.text(0.5, -3, "Civil", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.text(0.5, 3, "Civl", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.text(0.5, 9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.text(0.5, 15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, rotation=90, ha="center", va="center")
+    twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
+    twilight_cbar.ax.xaxis.set_label_position('bottom')
 
-#     # Contour levels every n_spacing  degrees 
-#     n_spacing = 5 # degrees 
-#     levels = np.arange(0, 90.001, n_spacing)
+    # 2: Target visibility binary (ignore sun, just show if the target is up or not)
 
-#     # Filled contours
-#     target_alt_plot = ax.contourf(
-#         x_dates_1d,
-#         y_times_1d,
-#         Z,
-#         levels=levels,
-#         cmap="nipy_spectral",
-#         vmin=0,
-#         vmax=90,
-#         zorder=4,
-#     )
+    # Interior: use low alpha so that you can see the twilight colors through it 
+    levels = [target_min_alt, 90] 
+    colors = [(*mcolors.to_rgba("black")[:3], 0.15)]
+    ax.contourf(
+        x_dates_1d,
+        y_times_1d,
+        target_alt_2d,  
+        levels=levels,
+        colors=colors, 
+    )
 
-#     # Colorbar     
-#     target_cbar = add_colorbar_range(cbar_min=0, cbar_max=90, img_min=np.nanmin(Z), img_max=np.nanmax(Z), mappable=target_alt_plot)
-#     target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
-#     target_cbar.ax.xaxis.set_label_position('bottom')
+    # Border: 
+    ax.contour(
+        x_dates_1d,
+        y_times_1d,
+        target_alt_2d,  
+        levels=levels,
+        colors="black", 
+        linewidths=1, 
+        zorder=5, 
+    )
 
 
 
-#     # Add red contour around visibile region to make it pop more 
-#     ax.contour(
-#         x_dates_1d,
-#         y_times_1d,
-#         visible.astype(int),
-#         levels=[0.5],
-#         colors="red",
-#         linewidths=2,
-#         zorder=6
-#     )
+    # 3: Target altitude colormap 
+
+    # Display altitude only where target is up and sun is down
+    visible = (target_alt_2d > target_min_alt) & (sun_alt_2d <= sun_max_alt)
+
+    # Mask values that should not be displayed
+    Z = np.ma.masked_where(~visible, target_alt_2d)
+
+    # Contour levels every n_spacing  degrees 
+    n_spacing = 5 # degrees 
+    levels = np.arange(0, 90.001, n_spacing)
+
+    # Filled contours
+    target_alt_plot = ax.contourf(
+        x_dates_1d,
+        y_times_1d,
+        Z,
+        levels=levels,
+        cmap="nipy_spectral",
+        vmin=0,
+        vmax=90,
+        zorder=4,
+    )
+
+    # # Colorbar     
+    # target_cbar = add_colorbar_range(cbar_min=0, cbar_max=90, img_min=np.nanmin(Z), img_max=np.nanmax(Z), mappable=target_alt_plot)
+    # target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
+    # target_cbar.ax.xaxis.set_label_position('bottom')
+
+
+
+    # Add red contour around visibile region to make it pop more 
+    ax.contour(
+        x_dates_1d,
+        y_times_1d,
+        visible.astype(int),
+        levels=[0.5],
+        colors="red",
+        linewidths=2,
+        zorder=6
+    )
     
-#     # Create "fake"/unplotted objects to display in the legend 
-#     legend_elements = [
-#         mpatches.Patch(
-#             facecolor=(0, 0, 0, 0.2),  # RGBA: transparent fill only
-#             edgecolor="black",
-#             linewidth=1.5,
-#             label=f"Target >{target_min_alt}°"
-#         ), 
-#         Line2D([0], [0], color='red', lw=2, label=f"Target >{target_min_alt}° \nand Sun <{sun_max_alt}°"),
-#     ]
-#     ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
+    # Create "fake"/unplotted objects to display in the legend 
+    legend_elements = [
+        mpatches.Patch(
+            facecolor=(0, 0, 0, 0.2),  # RGBA: transparent fill only
+            edgecolor="black",
+            linewidth=1.5,
+            label=f"Target >{target_min_alt}°"
+        ), 
+        Line2D([0], [0], color='red', lw=2, label=f"Target >{target_min_alt}° \nand Sun <{sun_max_alt}°"),
+    ]
+    ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
     
-#     # Force gridlines to appear above everything 
-#     ax.grid(color="black", lw=0.5, alpha=0.5)
-#     ax.xaxis.set_zorder(7)
-#     ax.yaxis.set_zorder(7)
+    # Force gridlines to appear above everything 
+    ax.grid(color="black", lw=0.5, alpha=0.5)
+    ax.xaxis.set_zorder(7)
+    ax.yaxis.set_zorder(7)
 
-#     return fig 
+    return fig 
 
 
 
