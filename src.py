@@ -9,9 +9,9 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 import matplotlib.cm as cm
 import matplotlib.colors as mcolors 
-from matplotlib.lines import Line2D
 import matplotlib.patches as mpatches 
 import matplotlib.ticker as mticker 
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 import astropy 
 import astropy.units as u 
@@ -698,13 +698,23 @@ def reshape_altitude(jd_1d, observer, alt_1d):
 
 
 
-
-
 # Add a box inside the colorbar to show the range of values it reaches, while keeping the vmin and vmax of the plot the same 
-def add_colorbar_range(cbar_min, cbar_max, img_min, img_max, mappable): 
+def add_colorbar_range(
+    cbar_min,
+    cbar_max,
+    img_min,
+    img_max,
+    mappable,
+    cax, 
+    fig, 
+):
 
-    # Initialize colorbar, remove default border     
-    cbar = plt.colorbar(mappable=mappable, aspect=15, pad=0.005)
+    # Initialize colorbar, remove default border 
+    cbar = fig.colorbar(
+        mappable=mappable,
+        cax=cax,
+        aspect=15,
+    ) 
     cbar.outline.set_visible(False)
 
     # Y axis uses data coords; x axis uses fig coords (0=left side, 1=right side), but without needing to transform 
@@ -873,7 +883,7 @@ def plot_visibility(
     # 1. Setup figure 
 
     # Create figure 
-    fig, ax = plt.subplots(figsize=(16,10))
+    fig, ax = plt.subplots(figsize=(12, 5))
 
     # X-axis: Dates   
     ax.set_xlabel("Date of observation") 
@@ -901,8 +911,9 @@ def plot_visibility(
         target_title_str = "" 
     ax.set_title(f"Observer: {observer.name} ({observer.coord_str})" + target_title_str)
     
-    # Initialize legend 
+    # Initialize legend and colorbar lists 
     legend_elements = [] 
+    colorbar_list = []
 
     # Force gridlines to appear above everything 
     ax.grid(color="black", lw=0.5, alpha=0.5)
@@ -953,25 +964,15 @@ def plot_visibility(
                 shading='nearest',
             )
 
-        # Twilight levels Color bar 
-        twilight_cbar = plt.colorbar(mappable=twilight_levels_plot, pad=-0.06)
-        twilight_cbar.ax.text(0.5, -60, "Night", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.text(0.5, -15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.text(0.5, -9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.text(0.5, -3, "Civil", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.text(0.5, 3, "Civl", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.text(0.5, 9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.text(0.5, 15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, rotation=90, ha="center", va="center")
-        twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
-        twilight_cbar.ax.xaxis.set_label_position('bottom')
+        # Twilight levels color bar 
+        colorbar_list.append(("twilight", twilight_levels_plot))
 
 
 
     # 3: Sun altitude threshold contour
     if highlight_night: 
 
-        border_lw = 1.5  
+        border_lw = 1   
         border_color = "navy" 
         interior_color = (*mcolors.to_rgba(border_color)[:3], 0.15)
 
@@ -1041,7 +1042,7 @@ def plot_visibility(
     # 4: Target visibility binary (ignore sun, just show if the target is up or not)
     if highlight_target_above_horizon: 
 
-        border_lw = 1.5  
+        border_lw = 1  
         border_color = "black" 
         interior_color = (*mcolors.to_rgba(border_color)[:3], 0.25)
 
@@ -1132,14 +1133,11 @@ def plot_visibility(
 
         if discrete_or_contour == "discrete":
 
-            cmap_original = plt.get_cmap("nipy_spectral")
-
+            cmap_original = plt.get_cmap("nipy_spectral") 
             colors_discrete = cmap_original(
                 (levels[:-1] + levels[1:]) / 2 / 90
             )
-
-            cmap_discrete = mcolors.ListedColormap(colors_discrete)
-
+            cmap_discrete = mcolors.ListedColormap(colors_discrete) 
             norm_discrete = mcolors.BoundaryNorm(
                 levels,
                 cmap_discrete.N,
@@ -1156,14 +1154,60 @@ def plot_visibility(
                 zorder=4,
             )
     
-        # Colorbar     
-        target_cbar = add_colorbar_range(cbar_min=0, cbar_max=90, img_min=np.nanmin(Z), img_max=np.nanmax(Z), mappable=target_alt_plot)
-        target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
-        target_cbar.ax.xaxis.set_label_position('bottom')
+        # Target altitude colorbar 
+        colorbar_list.append(("target", target_alt_plot)) 
 
 
 
-    # 6: Finish plot 
+    # 6: Setup color bars, legend, and return fig 
+
+    # Create colorbar axes dynamically
+    if colorbar_list:
+
+        divider = make_axes_locatable(ax)
+
+        for count, (name, mappable) in enumerate(colorbar_list):
+
+            # If this is the first colorbar, only move over a little bit 
+            # If its the second colorbar, move over more (so you dont overlap the first one)
+            if count==0: 
+                pad = "0.7%" 
+            else: 
+                pad = "6%"
+            cax = divider.append_axes(
+                "right",
+                size="6%",
+                pad=pad,
+            )
+
+            # Set up Target Altitude colorbar 
+            if name == "target":
+                # target_cbar = add_colorbar_range(
+                #     cbar_min=0,
+                #     cbar_max=90,
+                #     img_min=np.nanmin(Z),
+                #     img_max=np.nanmax(Z),
+                #     mappable=target_alt_plot,
+                #     cax=cax, 
+                #     fig=fig 
+                # )
+                target_cbar = fig.colorbar(mappable, cax=cax)
+                target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
+                target_cbar.ax.xaxis.set_label_position('bottom')
+
+            # Set up Twilight Levels colorbar 
+            elif name == "twilight":
+                twilight_cbar = fig.colorbar(mappable, cax=cax)
+                twilight_cbar.ax.text(0.5, -60, "Night", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.text(0.5, -15, "Astro.", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.text(0.5, -9, "Naut-\n-ical", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.text(0.5, -3, "Civil", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.text(0.5, 3, "Civil", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.text(0.5, 9, "Naut-\n-ical", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.text(0.5, 15, "Astro.", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, ha="center", va="center")
+                twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
+                twilight_cbar.ax.xaxis.set_label_position('bottom')
 
     ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
     
