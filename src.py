@@ -1031,8 +1031,8 @@ def plot_visibility(
     if highlight_night: 
 
         border_lw = 1   
-        border_color = "navy" 
-        interior_color = (*mcolors.to_rgba(border_color)[:3], 0.15)
+        night_border_color = "navy" 
+        interior_color = (*mcolors.to_rgba(night_border_color)[:3], 0.15)
 
         if discrete_or_contour == "contour": 
 
@@ -1052,7 +1052,7 @@ def plot_visibility(
                 y_times_1d,
                 sun_alt_2d,  
                 levels=levels,
-                colors=border_color, 
+                colors=night_border_color, 
                 linewidths=border_lw, 
                 zorder=5, 
                 ls="solid"
@@ -1080,7 +1080,7 @@ def plot_visibility(
                 y_times_1d,
                 sun_below_horizon.astype(int),
                 levels=[0.5],
-                colors=border_color,
+                colors=night_border_color,
                 linewidths=border_lw,
                 zorder=5
             )
@@ -1089,7 +1089,7 @@ def plot_visibility(
         legend_elements.append(
             mpatches.Patch(
                 facecolor=interior_color, 
-                edgecolor=border_color,
+                edgecolor=night_border_color,
                 linewidth=border_lw,
                 label=f"Sun <{sun_max_alt}°" 
             ) 
@@ -1101,8 +1101,8 @@ def plot_visibility(
     if highlight_target_above_horizon: 
 
         border_lw = 1  
-        border_color = "black" 
-        interior_color = (*mcolors.to_rgba(border_color)[:3], 0.25)
+        target_border_color = "black" 
+        interior_color = (*mcolors.to_rgba(target_border_color)[:3], 0.25)
 
         if discrete_or_contour == "contour": 
 
@@ -1122,7 +1122,7 @@ def plot_visibility(
                 y_times_1d,
                 target_alt_2d,  
                 levels=levels,
-                colors=border_color, 
+                colors=target_border_color, 
                 linewidths=border_lw, 
                 zorder=5, 
             )
@@ -1149,7 +1149,7 @@ def plot_visibility(
                 y_times_1d,
                 target_above_horizon.astype(int),
                 levels=[0.5],
-                colors=border_color,
+                colors=target_border_color,
                 linewidths=border_lw,
                 zorder=5
             )
@@ -1158,7 +1158,7 @@ def plot_visibility(
         legend_elements.append(
             mpatches.Patch(
                 facecolor=interior_color, 
-                edgecolor=border_color,
+                edgecolor=target_border_color,
                 linewidth=border_lw,
                 label=f"Target >{target_min_alt}°"
             ) 
@@ -1252,6 +1252,7 @@ def plot_visibility(
                 target_cbar = fig.colorbar(mappable, cax=cax)
                 target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
                 target_cbar.ax.xaxis.set_label_position('bottom')
+                target_cbar.ax.axhline(target_min_alt, color=target_border_color, lw=1)
 
             # Set up Twilight Levels colorbar 
             elif name == "twilight":
@@ -1266,6 +1267,8 @@ def plot_visibility(
                 twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, ha="center", va="center")
                 twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
                 twilight_cbar.ax.xaxis.set_label_position('bottom')
+
+                twilight_cbar.ax.axhline(sun_max_alt, color=night_border_color, lw=1)
 
     ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
     
