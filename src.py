@@ -793,8 +793,6 @@ def add_colorbar_range(
 
 
 
-
-
 def plot_visibility(
         x_dates_1d, 
         y_times_1d, 
@@ -804,80 +802,139 @@ def plot_visibility(
         target, 
         target_min_alt=25, 
         sun_max_alt=-6, 
-        include_twilight_bg = True, 
-        highlight_night = True, 
-        highlight_target_above_horizon = True, 
-        show_target_altitude = True, 
-        discrete_or_contour = "contour"
+        include_twilight_bg=True, 
+        highlight_night=True, 
+        highlight_target_above_horizon=True, 
+        show_target_altitude=True, 
+        discrete_or_contour="contour"
     ):
     """
-    Plot a 2D visibility map showing when a target is observable over a two-year period.
+    Create a 2D visibility map showing when an astronomical target is observable.
 
-    The x axis represents date and the y axis represents local time of day,
-    running from noon to noon to keep each observing night in a single contiguous
-    column. The plot consists of three layered components:
+    The x-axis represents the date, and the y-axis represents local time of day.
+    Each column spans noon to noon so that an observing night remains within a
+    single column. The plot can display twilight levels, highlight nighttime
+    observing conditions, and show the target's altitude when it meets the
+    specified visibility constraints.
 
-    1. **Twilight background**
-       Colored bands indicating solar altitude ranges:
-       - Full night:              Sun < -18°
-       - Astronomical twilight:  -18° ≤ Sun < -12°
-       - Nautical twilight:      -12° ≤ Sun < -6°
-       - Civil twilight:          -6° ≤ Sun < 0°
-       - Civil daylight:           0° ≤ Sun < 6°
-       - Nautical daylight:        6° ≤ Sun < 12°
-       - Astronomical daylight:   12° ≤ Sun < 18°
-       - Full day:               Sun ≥ 18°
+    Plot components
+    ---------------
+    The plot is constructed from the following components:
 
-    2. **Target visibility mask**
-       Semi-transparent black overlay showing when the target is above
-       `target_min_alt`, regardless of Sun position. A solid black contour
-       marks the boundary.
+    1. Figure setup
+       Initialize the figure, axes, labels, and axis formatting.
 
-    3. **Target altitude colormap**
-       Grayscale shading showing the target's altitude, masked to only appear
-       where both conditions are met:
-       - target_alt > target_min_alt (target is above minimum altitude)
-       - sun_alt <= sun_max_alt (Sun is below the maximum allowed altitude)
-       A red contour marks the boundary of this region, and a dashed green
-       line on the colorbar indicates the target's maximum altitude.
+    2. Twilight background
+       Display the Sun's altitude using a blue-to-yellow colormap, with
+       boundaries corresponding to the following twilight levels:
+
+       - Full night:               Sun < -18°
+       - Astronomical twilight:   -18° ≤ Sun < -12°
+       - Nautical twilight:       -12° ≤ Sun < -6°
+       - Civil twilight:           -6° ≤ Sun < 0°
+       - Civil daylight:            0° ≤ Sun < 6°
+       - Nautical daylight:         6° ≤ Sun < 12°
+       - Astronomical daylight:    12° ≤ Sun < 18°
+       - Full daylight:           Sun  ≥ 18°
+
+       This component can be disabled with ``include_twilight_bg=False``.
+       The display can use either discrete color regions or smooth contours,
+       controlled by ``discrete_or_contour``.
+
+    3. Nighttime highlight
+       Highlight the region where the Sun is below the specified maximum
+       altitude (``sun_max_alt``), indicating sufficiently dark conditions
+       for observing. The default threshold is -6°.
+
+       Changing ``sun_max_alt`` expands or contracts the highlighted region.
+       This component can be disabled with ``highlight_night=False``.
+
+    4. Target visibility highlight
+       Highlight the region where the target's altitude exceeds the specified
+       minimum altitude (``target_min_alt``). The default threshold is 25°.
+
+       Changing ``target_min_alt`` expands or contracts the highlighted region.
+       This component can be disabled with ``highlight_target_above_horizon=False``.
+
+    5. Target altitude colormap
+       Display the target's altitude within the region satisfying both the
+       nighttime and target-altitude constraints. This provides additional
+       information about the target's altitude during potentially observable
+       periods and includes its own colorbar.
+
+       This component can be disabled with ``show_target_altitude=False``.
+
+    6. Colorbars and final formatting
+       Add colorbars for the twilight background and target altitude colormap
+       (when enabled), along with the remaining plot labels and formatting.
 
     Parameters
     ----------
-    x_dates_1d : pd.DatetimeIndex
-        Timezone-aware dates for the x axis, one per day.
-    y_times_1d : np.ndarray of pd.Timestamp
-        Local times-of-day for the y axis, running noon to noon, expressed
-        as timestamps on an arbitrary reference date.
-    target_alt_2d : np.ndarray
-        2D array of shape (n_times_per_day, n_dates) containing target
-        altitude in degrees.
-    sun_alt_2d : np.ndarray
-        2D array of shape (n_times_per_day, n_dates) containing Sun
-        altitude in degrees.
-    target : Target
-        Target object providing target.name and target.coord_str for the
-        plot title.
+    x_dates_1d : array-like
+        One-dimensional array of observation dates. 
+
+    y_times_1d : array-like
+        One-dimensional array of local times of day.
+
+    target_alt_2d : array-like
+        Two-dimensional array of target altitudes, in degrees.
+
+    sun_alt_2d : array-like
+        Two-dimensional array of Sun altitudes, in degrees.
+
     observer : Observer
-        Observer object providing observer.name, observer.coord_str, and
-        observer.timezone for the plot title and y axis label.
-    target_min_alt : float, optional
-        Minimum target altitude in degrees to consider the target observable.
-        Default is 25°.
-    sun_max_alt : float, optional
-        Maximum Sun altitude in degrees to consider it sufficiently dark.
-        Default is -6° (civil twilight).
+        Observer object containing the observing location and timezone.
+
+    target : Target
+        Target object containing information about the astronomical target.
+        
+    target_min_alt : float, default=25
+        Minimum target altitude, in degrees, for the target visibility
+        highlight and altitude colormap.
+
+    sun_max_alt : float, default=-6
+        Maximum Sun altitude, in degrees, for the nighttime highlight.
+
+    include_twilight_bg : bool, default=True
+        Whether to display the twilight background.
+
+    highlight_night : bool, default=True
+        Whether to highlight periods when the Sun is below ``sun_max_alt``.
+
+    highlight_target_above_horizon : bool, default=True
+        Whether to highlight periods when the target is above ``target_min_alt``.
+
+    show_target_altitude : bool, default=True
+        Whether to display the target altitude colormap and its colorbar.
+        
+    discrete_or_contour : {"discrete", "contour"}, default="contour"
+        Whether to display the twilight background as discrete color regions
+        or smooth contours.
 
     Returns
     -------
     fig : matplotlib.figure.Figure
         The completed figure, which can be saved or displayed by the caller.
 
-    Example
-    -------
-    >>> datetimes_utc_1d, target_alt_1d, sun_alt_1d = src.calc_visibility(observer, target)
-    >>> x_dates, y_times, sun_alt_2d = src.reshape_altitude(observer, datetimes_utc_1d, sun_alt_1d)
-    >>> x_dates, y_times, target_alt_2d = src.reshape_altitude(observer, datetimes_utc_1d, target_alt_1d)
-    >>> fig = src.plot_visibility(x_dates, y_times, target_alt_2d, sun_alt_2d, target, observer)
+    Examples
+    --------
+    Set up the observer, target, and visibility data:
+
+    >>> observer = src.get_observer(observatory_name="Winer")
+    >>> target = src.get_target(JPL_horizons_name="499")
+    >>> visibility_1d = src.calc_visibility(observer, target)
+    >>> x_dates_1d, y_times_1d, target_alt_2d = src.reshape_altitude(
+    ...     visibility_1d["datetime_jd"], observer, visibility_1d["target_alt"]
+    ... )
+    >>> _, _, sun_alt_2d = src.reshape_altitude(
+    ...     visibility_1d["datetime_jd"], observer, visibility_1d["sun_alt"]
+    ... )
+
+    Create the visibility plot:
+
+    >>> fig = src.plot_visibility(
+    ...     x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d, observer, target
+    ... )
     """
 
     # 1. Setup figure 
