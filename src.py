@@ -903,6 +903,7 @@ def plot_visibility(
     ax.set_ylabel(f"Local time ({str(observer.timezone)})") 
     ax.yaxis.set_major_locator(mdates.HourLocator(interval=2)) 
     ax.yaxis.set_minor_locator(mdates.HourLocator(interval=1)) 
+    ax.set_ylim(y_times_1d[0], y_times_1d[-1]) 
 
     # If target has been disabled, remove it from plot title 
     if highlight_target_above_horizon or show_target_altitude: 
