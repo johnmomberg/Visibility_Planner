@@ -106,7 +106,7 @@ def interpolate_on_unit_sphere(jd_coarse, alt_coarse, az_coarse, samples_per_day
     # Convert back to altitude and azimuth 
     alt_fine = np.arcsin(z_fine) * 180/np.pi
     az_fine = np.arctan2(y_fine, x_fine) *180/np.pi % 360
-    
+
     return jd_fine, alt_fine, az_fine 
 
 
@@ -793,7 +793,12 @@ def plot_visibility(
         observer, 
         target, 
         target_min_alt=25, 
-        sun_max_alt=-6
+        sun_max_alt=-6, 
+        include_twilight_bg = True, 
+        highlight_night = True, 
+        highlight_target_above_horizon = True, 
+        show_target_altitude = True, 
+        discrete_or_contour = "contour"
     ):
     """
     Plot a 2D visibility map showing when a target is observable over a two-year period.
@@ -865,6 +870,8 @@ def plot_visibility(
     >>> fig = src.plot_visibility(x_dates, y_times, target_alt_2d, sun_alt_2d, target, observer)
     """
 
+    # 1. Setup figure 
+
     # Create figure 
     fig, ax = plt.subplots(figsize=(16,10))
 
@@ -873,8 +880,6 @@ def plot_visibility(
     ax.set_xlim(x_dates_1d[0], x_dates_1d[-1]) 
     ax.xaxis.set_major_formatter(mdates.DateFormatter('%b %d\n%Y'))
     ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=8, maxticks=20))
-
-
 
     # Y-axis: Local time  
     def time_formatter(x, pos):
@@ -889,133 +894,279 @@ def plot_visibility(
     ax.yaxis.set_major_locator(mdates.HourLocator(interval=2)) 
     ax.yaxis.set_minor_locator(mdates.HourLocator(interval=1)) 
 
-    # Title 
-    ax.set_title(f"Observer: {observer.name} ({observer.coord_str}) \nTarget: {target["targetname"][0]}")
-
-
-
-    # 1: Twilight levels (ignore target)
-    levels = [-90, -18, -12, -6, 0, 6, 12, 18, 90]
-    base_night = mcolors.to_rgba("cornflowerblue")
-    base_day = mcolors.to_rgba("gold")
-    colors = [
-        (*base_night[:3], 1.0),
-        (*base_night[:3], 0.7),
-        (*base_night[:3], 0.4),
-        (*base_night[:3], 0.2),
-        (*base_day[:3], 0.2),
-        (*base_day[:3], 0.4),
-        (*base_day[:3], 0.7),
-        (*base_day[:3], 1.0),
-    ]
-
-    # Interior: blue to yellow background gradient 
-    twilight_levels_plot = ax.contourf(
-        x_dates_1d,
-        y_times_1d,
-        sun_alt_2d, 
-        levels=levels,
-        colors=colors, 
-    )
-
-    # Color bar 
-    twilight_cbar = plt.colorbar(mappable=twilight_levels_plot, pad=-0.06)
-    twilight_cbar.ax.text(0.5, -60, "Night", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.text(0.5, -15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.text(0.5, -9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.text(0.5, -3, "Civil", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.text(0.5, 3, "Civl", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.text(0.5, 9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.text(0.5, 15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, rotation=90, ha="center", va="center")
-    twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
-    twilight_cbar.ax.xaxis.set_label_position('bottom')
-
-    # 2: Target visibility binary (ignore sun, just show if the target is up or not)
-
-    # Interior: use low alpha so that you can see the twilight colors through it 
-    levels = [target_min_alt, 90] 
-    colors = [(*mcolors.to_rgba("black")[:3], 0.15)]
-    ax.contourf(
-        x_dates_1d,
-        y_times_1d,
-        target_alt_2d,  
-        levels=levels,
-        colors=colors, 
-    )
-
-    # Border: 
-    ax.contour(
-        x_dates_1d,
-        y_times_1d,
-        target_alt_2d,  
-        levels=levels,
-        colors="black", 
-        linewidths=1, 
-        zorder=5, 
-    )
-
-
-
-    # 3: Target altitude colormap 
-
-    # Display altitude only where target is up and sun is down
-    visible = (target_alt_2d > target_min_alt) & (sun_alt_2d <= sun_max_alt)
-
-    # Mask values that should not be displayed
-    Z = np.ma.masked_where(~visible, target_alt_2d)
-
-    # Contour levels every n_spacing  degrees 
-    n_spacing = 5 # degrees 
-    levels = np.arange(0, 90.001, n_spacing)
-
-    # Filled contours
-    target_alt_plot = ax.contourf(
-        x_dates_1d,
-        y_times_1d,
-        Z,
-        levels=levels,
-        cmap="nipy_spectral",
-        vmin=0,
-        vmax=90,
-        zorder=4,
-    )
-
-    # Colorbar     
-    target_cbar = add_colorbar_range(cbar_min=0, cbar_max=90, img_min=np.nanmin(Z), img_max=np.nanmax(Z), mappable=target_alt_plot)
-    target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
-    target_cbar.ax.xaxis.set_label_position('bottom')
-
-
-
-    # Add red contour around visibile region to make it pop more 
-    ax.contour(
-        x_dates_1d,
-        y_times_1d,
-        visible.astype(int),
-        levels=[0.5],
-        colors="red",
-        linewidths=2,
-        zorder=6
-    )
+    # If target has been disabled, remove it from plot title 
+    if highlight_target_above_horizon or show_target_altitude: 
+        target_title_str = f"\nTarget: {target['targetname'][0]}" 
+    else: 
+        target_title_str = "" 
+    ax.set_title(f"Observer: {observer.name} ({observer.coord_str})" + target_title_str)
     
-    # Create "fake"/unplotted objects to display in the legend 
-    legend_elements = [
-        mpatches.Patch(
-            facecolor=(0, 0, 0, 0.2),  # RGBA: transparent fill only
-            edgecolor="black",
-            linewidth=1.5,
-            label=f"Target >{target_min_alt}°"
-        ), 
-        Line2D([0], [0], color='red', lw=2, label=f"Target >{target_min_alt}° \nand Sun <{sun_max_alt}°"),
-    ]
-    ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
-    
+    # Initialize legend 
+    legend_elements = [] 
+
     # Force gridlines to appear above everything 
     ax.grid(color="black", lw=0.5, alpha=0.5)
     ax.xaxis.set_zorder(7)
     ax.yaxis.set_zorder(7)
 
+    # Visibility masks 
+    sun_below_horizon = sun_alt_2d <= sun_max_alt
+    target_above_horizon = target_alt_2d > target_min_alt 
+    all_constraints_mask = sun_below_horizon & target_above_horizon 
+
+
+
+    # 2: Twilight levels (blue to yellow) 
+    if include_twilight_bg: 
+        levels = [-90, -18, -12, -6, 0, 6, 12, 18, 90]
+        base_night = mcolors.to_rgba("cornflowerblue")
+        base_day = mcolors.to_rgba("gold")
+        colors = [
+            (*base_night[:3], 1.0),
+            (*base_night[:3], 0.7),
+            (*base_night[:3], 0.4),
+            (*base_night[:3], 0.2),
+            (*base_day[:3], 0.2),
+            (*base_day[:3], 0.4),
+            (*base_day[:3], 0.7),
+            (*base_day[:3], 1.0),
+        ]
+
+        if discrete_or_contour == "contour": 
+            
+            twilight_levels_plot = ax.contourf(
+                x_dates_1d,
+                y_times_1d,
+                sun_alt_2d, 
+                levels=levels,
+                colors=colors, 
+            )
+
+        if discrete_or_contour == "discrete": 
+
+            twilight_levels_plot = ax.pcolormesh(
+                x_dates_1d,
+                y_times_1d,
+                sun_alt_2d,
+                cmap=mcolors.ListedColormap(colors),
+                norm=mcolors.BoundaryNorm(levels, len(colors)),
+                shading='nearest',
+            )
+
+        # Twilight levels Color bar 
+        twilight_cbar = plt.colorbar(mappable=twilight_levels_plot, pad=-0.06)
+        twilight_cbar.ax.text(0.5, -60, "Night", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.text(0.5, -15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.text(0.5, -9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.text(0.5, -3, "Civil", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.text(0.5, 3, "Civl", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.text(0.5, 9, "Nautical", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.text(0.5, 15, "Astro", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, rotation=90, ha="center", va="center")
+        twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
+        twilight_cbar.ax.xaxis.set_label_position('bottom')
+
+
+
+    # 3: Sun altitude threshold contour
+    if highlight_night: 
+
+        border_lw = 1.5  
+        border_color = "navy" 
+        interior_color = (*mcolors.to_rgba(border_color)[:3], 0.15)
+
+        if discrete_or_contour == "contour": 
+
+            # Interior 
+            levels = [-90, sun_max_alt] 
+            ax.contourf(
+                x_dates_1d,
+                y_times_1d,
+                sun_alt_2d,  
+                levels=levels,
+                colors=[interior_color], 
+            )
+
+            # Border 
+            ax.contour(
+                x_dates_1d,
+                y_times_1d,
+                sun_alt_2d,  
+                levels=levels,
+                colors=border_color, 
+                linewidths=border_lw, 
+                zorder=5, 
+                ls="solid"
+            )
+
+        if discrete_or_contour == "discrete": 
+
+            # Interior 
+            ax.pcolormesh(
+                x_dates_1d,
+                y_times_1d,
+                sun_below_horizon,
+                shading='nearest',
+                cmap=mcolors.ListedColormap([
+                    (0, 0, 0, 0), # transparent 
+                    interior_color 
+                ]),
+                vmin=0,
+                vmax=1,
+            )
+
+            # Border 
+            ax.contour(
+                x_dates_1d,
+                y_times_1d,
+                sun_below_horizon.astype(int),
+                levels=[0.5],
+                colors=border_color,
+                linewidths=border_lw,
+                zorder=5
+            )
+
+        # Create fake region that can be displayed in the legend 
+        legend_elements.append(
+            mpatches.Patch(
+                facecolor=interior_color, 
+                edgecolor=border_color,
+                linewidth=border_lw,
+                label=f"Sun <{sun_max_alt}°" 
+            ) 
+        ) 
+
+
+
+    # 4: Target visibility binary (ignore sun, just show if the target is up or not)
+    if highlight_target_above_horizon: 
+
+        border_lw = 1.5  
+        border_color = "black" 
+        interior_color = (*mcolors.to_rgba(border_color)[:3], 0.25)
+
+        if discrete_or_contour == "contour": 
+
+            # Interior 
+            levels = [target_min_alt, 90] 
+            ax.contourf(
+                x_dates_1d,
+                y_times_1d,
+                target_alt_2d,  
+                levels=levels,
+                colors=[interior_color], 
+            )
+
+            # Border 
+            ax.contour(
+                x_dates_1d,
+                y_times_1d,
+                target_alt_2d,  
+                levels=levels,
+                colors=border_color, 
+                linewidths=border_lw, 
+                zorder=5, 
+            )
+
+        if discrete_or_contour == "discrete": 
+            
+            # Interior 
+            ax.pcolormesh(
+                x_dates_1d,
+                y_times_1d,
+                target_above_horizon,
+                shading='nearest',
+                cmap=mcolors.ListedColormap([
+                    (0, 0, 0, 0), # transparent 
+                    interior_color 
+                ]),
+                vmin=0,
+                vmax=1,
+            )
+
+            # Border 
+            ax.contour(
+                x_dates_1d,
+                y_times_1d,
+                target_above_horizon.astype(int),
+                levels=[0.5],
+                colors=border_color,
+                linewidths=border_lw,
+                zorder=5
+            )
+
+        # Create fake region that can be displayed in the legend 
+        legend_elements.append(
+            mpatches.Patch(
+                facecolor=interior_color, 
+                edgecolor=border_color,
+                linewidth=border_lw,
+                label=f"Target >{target_min_alt}°"
+            ) 
+        ) 
+
+
+
+    # 5: Target altitude colormap 
+
+    if show_target_altitude: 
+
+        # Mask values that should not be displayed
+        Z = np.ma.masked_where(~all_constraints_mask, target_alt_2d)
+
+        # Contour levels every n_spacing degrees 
+        n_spacing = 5 # degrees 
+        levels = np.arange(0, 90.001, n_spacing)
+
+        if discrete_or_contour == "contour": 
+            target_alt_plot = ax.contourf(
+                x_dates_1d,
+                y_times_1d,
+                Z,
+                levels=levels,
+                cmap="nipy_spectral",
+                vmin=0,
+                vmax=90,
+                zorder=4,
+            )
+
+        if discrete_or_contour == "discrete":
+
+            cmap_original = plt.get_cmap("nipy_spectral")
+
+            colors_discrete = cmap_original(
+                (levels[:-1] + levels[1:]) / 2 / 90
+            )
+
+            cmap_discrete = mcolors.ListedColormap(colors_discrete)
+
+            norm_discrete = mcolors.BoundaryNorm(
+                levels,
+                cmap_discrete.N,
+                clip=True,
+            )
+
+            target_alt_plot = ax.pcolormesh(
+                x_dates_1d,
+                y_times_1d,
+                Z,
+                cmap=cmap_discrete,
+                norm=norm_discrete,
+                shading="nearest",
+                zorder=4,
+            )
+    
+        # Colorbar     
+        target_cbar = add_colorbar_range(cbar_min=0, cbar_max=90, img_min=np.nanmin(Z), img_max=np.nanmax(Z), mappable=target_alt_plot)
+        target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
+        target_cbar.ax.xaxis.set_label_position('bottom')
+
+
+
+    # 6: Finish plot 
+
+    ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
+    
     return fig 
 
 
