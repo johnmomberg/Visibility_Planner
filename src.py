@@ -689,7 +689,7 @@ def reshape_altitude(jd_1d, observer, alt_1d):
             alt_2d[row, col] = alt
 
 
-    return x_dates_1d, y_times_1d, alt_2d, local_times 
+    return x_dates_1d, y_times_1d, alt_2d  
 
 
 
@@ -946,7 +946,7 @@ def plot_visibility(
     ax.set_xlabel("Date of observation") 
     ax.set_xlim(x_dates_1d[0], x_dates_1d[-1]) 
     ax.xaxis.set_major_formatter(mdates.DateFormatter('%b %d\n%Y'))
-    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=8, maxticks=20))
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=8, maxticks=14))
 
     # Y-axis: Local time  
     def time_formatter(x, pos):
@@ -1272,7 +1272,7 @@ def plot_visibility(
 
     ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
     
-    return fig 
+    return fig, ax  
 
 
 

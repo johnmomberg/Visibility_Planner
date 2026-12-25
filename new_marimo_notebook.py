@@ -809,15 +809,20 @@ def _(selected_obs, selected_target, src):
 
     if selected_obs is not None and selected_target is not None: 
         visibility_1d = src.calc_visibility(selected_obs, selected_target)
-        x_dates_1d, y_times_1d, target_alt_2d, local_times = src.reshape_altitude(visibility_1d["datetime_jd"], selected_obs, visibility_1d["target_alt"])
-        _, _, sun_alt_2d, _ = src.reshape_altitude(visibility_1d["datetime_jd"], selected_obs, visibility_1d["sun_alt"])
+        x_dates_1d, y_times_1d, target_alt_2d = src.reshape_altitude(visibility_1d["datetime_jd"], selected_obs, visibility_1d["target_alt"])
+        _, _, sun_alt_2d, = src.reshape_altitude(visibility_1d["datetime_jd"], selected_obs, visibility_1d["sun_alt"])
 
 
+    else:
+        x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d = None, None, None, None
+
+    
     return sun_alt_2d, target_alt_2d, x_dates_1d, y_times_1d
 
 
 @app.cell
 def _(
+    range_sl,
     selected_obs,
     selected_target,
     src,
@@ -828,14 +833,49 @@ def _(
 ):
     # 13: Create visibility plot 
 
-    if selected_obs is not None and selected_target is not None: 
-        fig_visibility = src.plot_visibility(x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d, selected_obs, selected_target, target_min_alt=15) 
+    if selected_obs is not None and selected_target is not None:
+        fig_visibility, ax_visibility = src.plot_visibility(
+            x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d,
+            selected_obs, selected_target, target_min_alt=15
+        )
+        i_min, i_max = range_sl.value
+        ax_visibility.set_xlim(x_dates_1d[i_min], x_dates_1d[i_max]) 
+    else:
+        fig_visibility = None
+    
+    return fig_visibility, i_max, i_min
 
-    else: 
-        fig_visibility = None 
+
+@app.cell
+def _(mo, selected_obs, selected_target, x_dates_1d):
+    # 14: Create x-axis range slider for visibility plot 
+
+    if selected_obs is not None and selected_target is not None and x_dates_1d is not None:
+        range_sl = mo.ui.range_slider(
+            start=0,
+            stop=len(x_dates_1d) - 1,
+            step=1,
+            value=[0, len(x_dates_1d) - 1],
+            show_value=False,
+            label="X-axis date range", 
+        )
+    else:
+        range_sl = mo.ui.range_slider(start=0, stop=1, value=[0, 1])
+
+    return (range_sl,)
 
 
-    return (fig_visibility,)
+@app.cell
+def _(i_max, i_min, mo, selected_obs, selected_target, x_dates_1d):
+    if selected_obs is not None and selected_target is not None and x_dates_1d is not None:
+        range_sl_label = mo.md(
+            f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max - i_min} days)"
+        )
+    else:
+        range_sl_label = mo.md("")
+
+
+    return (range_sl_label,)
 
 
 @app.cell
@@ -846,6 +886,8 @@ def _(
     mo,
     observer_radio,
     observer_tabs,
+    range_sl,
+    range_sl_label,
     target_radio,
     target_tabs,
 ):
@@ -879,6 +921,8 @@ def _(
                 expanded=False 
             ), 
             fig_visibility, 
+            range_sl, 
+            range_sl_label 
         ]
     )
 
@@ -886,7 +930,7 @@ def _(
 
 
 @app.cell
-def _(selected_target):
+def _():
     # Temp / testing 
 
 
@@ -900,7 +944,21 @@ def _(selected_target):
     # #     transform=ax.get_transform("icrs")
     # # )
 
-    selected_target
+    # selected_target
+
+
+
+
+
+    return
+
+
+@app.cell
+def _():
+
+    # mo.md(f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max-i_min} days)")
+
+
 
     return
 
