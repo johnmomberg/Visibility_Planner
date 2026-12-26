@@ -59,7 +59,6 @@ def _(get_observers, mo):
 
     observer_radio = mo.ui.radio(
         options=observer_options,
-        label="### Step 1 of 3: Choose observer location",
     )
     return (observer_radio,)
 
@@ -89,9 +88,9 @@ def _(get_observers, mo):
     lat_lon_form = (
         mo.md(
             """
-            {lat} (-90.0° to +90.0°, North=positive, South=negative)
-
-            {lon} (-180.0° to +180.0°, East=positive, West=negative)
+            {lat} (-90° to +90°)
+        
+            {lon} (-180° to +180°)
 
             {observatory_alias}
             """
@@ -102,12 +101,14 @@ def _(get_observers, mo):
                 stop=90.0,
                 step=0.1,
                 label="Latitude:",
+                value=0.0
             ),
             lon=mo.ui.number(
                 start=-180.0,
                 stop=180.0,
                 step=0.1,
                 label="Longitude:",
+                value=0.0
             ),
             observatory_alias=mo.ui.text(
                 label="Alias (optional):",
@@ -121,14 +122,14 @@ def _(get_observers, mo):
 
 
     observer_lookup_name_str = "Look up observatory name" 
-    observer_enter_latlong_str = "Enter latitude / longitude coordinates"
+    observer_enter_latlong_str = "Enter lat / long coords"
     observer_tabs = mo.ui.tabs(
         {
             observer_lookup_name_str: observatory_name_form,
             observer_enter_latlong_str: lat_lon_form,
         },
         value=observer_lookup_name_str, 
-        orientation="vertical",
+        orientation="horizontal",
     )
 
 
@@ -182,7 +183,14 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
     def add_cartopy_features(ax, include_states=False): 
 
         ax.stock_img()
-        ax.coastlines()
+
+        ax.add_feature(
+            cfeature.COASTLINE, 
+            edgecolor="black", 
+            linewidth=1.2, 
+            zorder=3, 
+        )
+
         ax.add_feature(cfeature.LAKES)
 
         # # Rivers
@@ -205,8 +213,8 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
         if include_states: 
             ax.add_feature(
                 cfeature.STATES,
-                edgecolor="black",
-                linewidth=0.6,
+                edgecolor="gray",
+                linewidth=0.6, 
                 zorder=2
             )
 
@@ -293,86 +301,32 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
 
 
 
+    global_figsize = (10, 5)
+    local_figsize = (10, 5)
 
 
 
-
-
-
-
-
-
-    def make_observatory_figure(selected_obs=None):
-
-        figure_width = 10 
-        width_miles = 1000 
-        height_miles = 500  
-
-        # Determine whether we need one or two plots
-        has_local = selected_obs is not None
-
-        # Calculate the ideal height of each map
-        global_height = figure_width / 2
-        local_height = figure_width * height_miles / width_miles
-
-        # Set figure dimensions
-        if has_local:
-            figure_height = global_height + local_height
-            height_ratios = [global_height, local_height]
-        else:
-            figure_height = global_height
-            height_ratios = [global_height]
+    def observer_map_global(selected_obs, local_ax=None): 
 
         # Create figure 
         fig = plt.figure(
-            figsize=(figure_width, figure_height),
+            figsize=global_figsize,
             facecolor="none"
         )
-        gs = fig.add_gridspec(
-            len(height_ratios), 1,
-            height_ratios=height_ratios,
-            hspace=0
-        )
-
-
 
         # Global map 
         global_projection = ccrs.Mollweide()
         global_ax = fig.add_subplot(
-            gs[0,0], 
             projection=global_projection
         )
         add_cartopy_features(global_ax) 
         mark_all_observers(global_ax, selected_obs)
 
 
-
-        # Local projection and map (if selected_obs provided)
-        if has_local:
-
-            # Make local projection 
-            local_center_lat = selected_obs.location.lat.deg
-            local_center_lon = selected_obs.location.lon.deg
-            local_projection = ccrs.AzimuthalEquidistant(
-                central_latitude=local_center_lat,
-                central_longitude=local_center_lon
-            )
-
-            # Make local axis 
-            local_ax = fig.add_subplot(
-                gs[1, 0],
-                projection=local_projection
-            )
-            width = width_miles * 1609.344
-            height = height_miles * 1609.344
-            local_ax.set_xlim(-width / 2, width / 2)
-            local_ax.set_ylim(-height / 2, height / 2)
-            add_cartopy_features(local_ax, include_states=True)
-            mark_all_observers(local_ax, selected_obs)
-
-
-
-            # Draw boundary of local map on global map
+        # Draw boundary of local map on global map
+        if local_ax is None:
+            return fig, global_ax 
+        if hasattr(local_ax, "projection"):  
             xmin, xmax = local_ax.get_xlim()
             ymin, ymax = local_ax.get_ylim()
             x = np.linspace(xmin, xmax, 100)
@@ -392,37 +346,192 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
             global_ax.plot(
                 border_x,
                 border_y,
-                transform=local_projection,
+                transform=local_ax.projection,
                 color="red",
                 linewidth=1.5,
                 zorder=10
             )
 
-            # Set border of local ax to be the same color as the highlight on global ax 
-            for spine in local_ax.spines.values():
-                spine.set_color("red")
-                spine.set_linewidth(1.5)
+        fig.tight_layout() 
+
+        return fig, global_ax 
 
 
 
-            axes = [global_ax, local_ax]
 
-        else: 
-            axes = [global_ax] 
+    def observer_map_local(selected_obs): 
 
-        return fig, axes
+        # Create figure 
+        fig = plt.figure(
+            figsize=local_figsize,
+            facecolor="none"
+        ) 
 
+        if selected_obs is None: 
+            local_ax = fig.add_subplot() 
+            return fig, local_ax 
+
+        # Make local projection 
+        local_center_lat = selected_obs.location.lat.deg
+        local_center_lon = selected_obs.location.lon.deg
+        local_projection = ccrs.AzimuthalEquidistant(
+            central_latitude=local_center_lat,
+            central_longitude=local_center_lon
+        )
+
+        # Make local axis 
+        local_ax = fig.add_subplot(
+            projection=local_projection
+        ) 
+        width_miles = 2000 
+        height_miles = 1000  
+        meters_per_mile = 1609.344
+        width = width_miles * meters_per_mile 
+        height = height_miles * meters_per_mile 
+        local_ax.set_xlim(-width / 2, width / 2)
+        local_ax.set_ylim(-height / 2, height / 2)
+        add_cartopy_features(local_ax, include_states=True)
+        mark_all_observers(local_ax, selected_obs)
+
+        # Set border of local ax to be the same color as the highlight on global ax 
+        for spine in local_ax.spines.values():
+            spine.set_color("red")
+            spine.set_linewidth(1.5)
+
+        fig.tight_layout() 
+
+        return fig, local_ax 
+
+
+
+
+
+
+
+    # def make_observatory_figure(selected_obs=None):
+
+    #     figure_width = 10 
+    #     width_miles = 1000 
+    #     height_miles = 500  
+
+    #     # Determine whether we need one or two plots
+    #     has_local = selected_obs is not None
+
+    #     # Calculate the ideal height of each map
+    #     global_height = figure_width / 2
+    #     local_height = figure_width * height_miles / width_miles
+
+    #     # Set figure dimensions
+    #     if has_local:
+    #         figure_height = global_height + local_height
+    #         height_ratios = [global_height, local_height]
+    #     else:
+    #         figure_height = global_height
+    #         height_ratios = [global_height]
+
+    #     # Create figure 
+    #     fig = plt.figure(
+    #         figsize=(figure_width, figure_height),
+    #         facecolor="none"
+    #     )
+    #     gs = fig.add_gridspec(
+    #         len(height_ratios), 1,
+    #         height_ratios=height_ratios,
+    #         hspace=0
+    #     )
+
+
+
+    #     # Global map 
+    #     global_projection = ccrs.Mollweide()
+    #     global_ax = fig.add_subplot(
+    #         gs[0,0], 
+    #         projection=global_projection
+    #     )
+    #     add_cartopy_features(global_ax) 
+    #     mark_all_observers(global_ax, selected_obs)
+
+
+
+    #     # Local projection and map (if selected_obs provided)
+    #     if has_local:
+
+    #         # Make local projection 
+    #         local_center_lat = selected_obs.location.lat.deg
+    #         local_center_lon = selected_obs.location.lon.deg
+    #         local_projection = ccrs.AzimuthalEquidistant(
+    #             central_latitude=local_center_lat,
+    #             central_longitude=local_center_lon
+    #         )
+
+    #         # Make local axis 
+    #         local_ax = fig.add_subplot(
+    #             gs[1, 0],
+    #             projection=local_projection
+    #         )
+    #         width = width_miles * 1609.344
+    #         height = height_miles * 1609.344
+    #         local_ax.set_xlim(-width / 2, width / 2)
+    #         local_ax.set_ylim(-height / 2, height / 2)
+    #         add_cartopy_features(local_ax, include_states=True)
+    #         mark_all_observers(local_ax, selected_obs)
+
+
+
+    #         # Draw boundary of local map on global map
+    #         xmin, xmax = local_ax.get_xlim()
+    #         ymin, ymax = local_ax.get_ylim()
+    #         x = np.linspace(xmin, xmax, 100)
+    #         y = np.linspace(ymin, ymax, 100)
+    #         border_x = np.concatenate([
+    #             x,
+    #             np.full_like(y, xmax),
+    #             x[::-1],
+    #             np.full_like(y, xmin)
+    #         ])
+    #         border_y = np.concatenate([
+    #             np.full_like(x, ymin),
+    #             y,
+    #             np.full_like(x, ymax),
+    #             y[::-1]
+    #         ])
+    #         global_ax.plot(
+    #             border_x,
+    #             border_y,
+    #             transform=local_projection,
+    #             color="red",
+    #             linewidth=1.5,
+    #             zorder=10
+    #         )
+
+    #         # Set border of local ax to be the same color as the highlight on global ax 
+    #         for spine in local_ax.spines.values():
+    #             spine.set_color("red")
+    #             spine.set_linewidth(1.5)
+
+
+
+    #         axes = [global_ax, local_ax]
+
+    #     else: 
+    #         axes = [global_ax] 
+
+    #     return fig, axes
+
+
+
+
+
+    # fig_observer, axes_observer = make_observatory_figure(selected_obs)
 
 
 
 
     selected_obs = observer_radio.value 
-    fig_observer, axes_observer = make_observatory_figure(selected_obs)
 
 
 
-
-    return fig_observer, selected_obs
+    return observer_map_global, observer_map_local, selected_obs
 
 
 @app.cell(hide_code=True)
@@ -800,10 +909,10 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
 
 
 
-    return fig_target, selected_target
+    return (selected_target,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(selected_obs, selected_target, src):
     # 12: Calculate visibility 
 
@@ -820,7 +929,7 @@ def _(selected_obs, selected_target, src):
     return sun_alt_2d, target_alt_2d, x_dates_1d, y_times_1d
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     range_sl,
     selected_obs,
@@ -843,10 +952,10 @@ def _(
     else:
         fig_visibility = None
     
-    return fig_visibility, i_max, i_min
+    return i_max, i_min
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo, selected_obs, selected_target, x_dates_1d):
     # 14: Create x-axis range slider for visibility plot 
 
@@ -865,8 +974,10 @@ def _(mo, selected_obs, selected_target, x_dates_1d):
     return (range_sl,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(i_max, i_min, mo, selected_obs, selected_target, x_dates_1d):
+    # 15: Create label below x-axis range slider 
+
     if selected_obs is not None and selected_target is not None and x_dates_1d is not None:
         range_sl_label = mo.md(
             f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max - i_min} days)"
@@ -875,61 +986,50 @@ def _(i_max, i_min, mo, selected_obs, selected_target, x_dates_1d):
         range_sl_label = mo.md("")
 
 
-    return (range_sl_label,)
+    return
 
 
-@app.cell
-def _(
-    fig_observer,
-    fig_target,
-    fig_visibility,
-    mo,
-    observer_radio,
-    observer_tabs,
-    range_sl,
-    range_sl_label,
-    target_radio,
-    target_tabs,
-):
-    # Main 
+@app.cell(hide_code=True)
+def _():
+    # # Main 
 
 
-    mo.vstack(
-        [
-            mo.hstack(
-                [ 
-                    observer_radio, 
-                    fig_observer, 
-                ], 
-                widths=[0.3, 0.7],  # relative widths 
-                align="start",
-            ), 
-            mo.accordion(
-                {"Add a location": observer_tabs},
-                expanded=False,
-            ), 
-            mo.hstack( 
-                [ 
-                    target_radio, 
-                    fig_target, 
-                ], 
-                widths=[0.3, 0.7], 
-                align="start"
-            ), 
-            mo.accordion(
-                {"Add a target": target_tabs}, 
-                expanded=False 
-            ), 
-            fig_visibility, 
-            range_sl, 
-            range_sl_label 
-        ]
-    )
+    # mo.vstack(
+    #     [
+    #         mo.hstack(
+    #             [ 
+    #                 observer_radio, 
+    #                 fig_observer, 
+    #             ], 
+    #             widths=[0.3, 0.7],  # relative widths 
+    #             align="start",
+    #         ), 
+    #         mo.accordion(
+    #             {"Add a location": observer_tabs},
+    #             expanded=False,
+    #         ), 
+    #         mo.hstack( 
+    #             [ 
+    #                 target_radio, 
+    #                 fig_target, 
+    #             ], 
+    #             widths=[0.3, 0.7], 
+    #             align="start"
+    #         ), 
+    #         mo.accordion(
+    #             {"Add a target": target_tabs}, 
+    #             expanded=False 
+    #         ), 
+    #         fig_visibility, 
+    #         range_sl, 
+    #         range_sl_label 
+    #     ]
+    # )
 
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     # Temp / testing 
 
@@ -947,6 +1047,62 @@ def _():
     # selected_target
 
 
+    # mo.md(f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max-i_min} days)")
+
+
+
+    return
+
+
+@app.cell(hide_code=True)
+def _(
+    mo,
+    observer_map_global,
+    observer_map_local,
+    observer_radio,
+    observer_tabs,
+    selected_obs,
+):
+    # Test new version of main (do not delete) 
+
+
+    title_text =mo.md("##Step 1 of 3: Choose Observer")
+    add_location_dropdown = mo.accordion(
+        {"Add a location": observer_tabs},
+        expanded=False,
+    )
+    left_side = mo.vstack([title_text, observer_radio, add_location_dropdown])
+
+    fig_local, ax_local = observer_map_local(selected_obs) 
+    fig_global, ax_global = observer_map_global(selected_obs, ax_local) 
+    right_side = mo.vstack([fig_global, fig_local], align="center")
+
+    choose_observer = mo.hstack(
+        [left_side, right_side],
+        widths=[40, 60], 
+        gap=4, 
+        justify="space-between",  # pushes items to opposite ends
+    )
+
+    choose_observer 
+
+
+    return
+
+
+@app.cell
+def _(mo):
+    test = mo.ui.number(
+        start=-180.0,
+        stop=180.0,
+        step=0.1,
+        label="Longitude:",
+        value=0.0, 
+        full_width=True, 
+    ) 
+
+
+    mo.hstack([test, mo.md("")], widths=[3,7]) 
 
 
 
@@ -955,11 +1111,70 @@ def _():
 
 @app.cell
 def _():
+    # # From Marimo.io AI, needs to be tested 
 
-    # mo.md(f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max-i_min} days)")
+    # observatory_name_form = (
+    #     mo.md("{observatory_name}")
+    #     .batch(
+    #         observatory_name=mo.ui.text(
+    #             label="Observatory name:",
+    #             placeholder="e.g. 'VLA'",
+    #         )
+    #     )
+    #     .form(submit_button_label="Add location", clear_on_submit=True)
+    # )
 
+    # lat_lon_form = (
+    #     mo.md(
+    #         """
+    #         {lat}
 
+    #         {lon}
 
+    #         {observatory_alias}
+    #         """
+    #     )
+    #     .batch(
+    #         lat=mo.ui.number(
+    #             start=-90.0,
+    #             stop=90.0,
+    #             step=0.1,
+    #             label="Latitude (-90° to +90°):",
+    #             value=0.0,
+    #             full_width=True,
+    #         ),
+    #         lon=mo.ui.number(
+    #             start=-180.0,
+    #             stop=180.0,
+    #             step=0.1,
+    #             label="Longitude (-180° to +180°):",
+    #             value=0.0,
+    #             full_width=True,
+    #         ),
+    #         observatory_alias=mo.ui.text(
+    #             label="Alias (optional):",
+    #             placeholder="e.g. 'Custom Location'",
+    #         ),
+    #     )
+    #     .form(submit_button_label="Add location", clear_on_submit=True)
+    # )
+
+    # # Wrap the form in an hstack to constrain its width
+    # lat_lon_form_constrained = mo.hstack(
+    #     [lat_lon_form, mo.md("")],
+    #     widths=[3, 7],
+    # )
+
+    # observer_lookup_name_str = "Look up observatory name"
+    # observer_enter_latlong_str = "Enter lat / long coords"
+    # observer_tabs = mo.ui.tabs(
+    #     {
+    #         observer_lookup_name_str: observatory_name_form,
+    #         observer_enter_latlong_str: lat_lon_form_constrained,
+    #     },
+    #     value=observer_lookup_name_str,
+    #     orientation="horizontal",
+    # )
     return
 
 
