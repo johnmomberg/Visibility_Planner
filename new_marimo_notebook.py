@@ -85,40 +85,39 @@ def _(get_observers, mo):
 
 
 
-    lat_lon_form = (
-        mo.md(
-            """
-            {lat} (-90° to +90°)
-        
-            {lon} (-180° to +180°)
 
-            {observatory_alias}
-            """
-        )
-        .batch(
-            lat=mo.ui.number(
-                start=-90.0,
-                stop=90.0,
-                step=0.1,
-                label="Latitude:",
-                value=0.0
-            ),
-            lon=mo.ui.number(
-                start=-180.0,
-                stop=180.0,
-                step=0.1,
-                label="Longitude:",
-                value=0.0
-            ),
-            observatory_alias=mo.ui.text(
-                label="Alias (optional):",
-                placeholder="e.g. 'Custom Location'",
-            ),
-        )
-        .form(submit_button_label="Add location", clear_on_submit=True)
+
+    lat_input = mo.ui.number(
+        start=-90.0, stop=90.0, step=0.1, value=0.0, full_width=True
+    )
+    lat_row = mo.hstack(
+        [mo.md("**Latitude:**"), lat_input, mo.md("(-90° to +90°)")],
+        widths=[4, 2, 4],
+        align="center",
     )
 
+    lon_input = mo.ui.number(
+        start=-180.0, stop=180.0, step=0.1, value=0.0, full_width=True
+    )
+    lon_row = mo.hstack(
+        [mo.md("**Longitude:**"), lon_input, mo.md("(-180° to +180°)")],
+        widths=[4, 2, 4],
+        align="center",
+    )
 
+    alias_input = mo.ui.text(
+        placeholder="e.g. 'Custom Location'", full_width=True
+    )
+    alias_row = mo.hstack(
+        [mo.md("**Alias (optional):**"), alias_input, mo.md("")],
+        widths=[4, 6, 0.2],
+        align="center",
+    )
+
+    submit_button = mo.ui.run_button(label="Add location")
+    submit_row = mo.hstack([mo.md(""), submit_button], widths=[7, 3])
+
+    lat_lon_form = mo.vstack([lat_row, lon_row, alias_row, submit_row])
 
 
     observer_lookup_name_str = "Look up observatory name" 
@@ -134,24 +133,31 @@ def _(get_observers, mo):
 
 
 
+
     return (
-        lat_lon_form,
+        alias_input,
+        lat_input,
+        lon_input,
         observatory_name_form,
         observer_enter_latlong_str,
         observer_lookup_name_str,
         observer_tabs,
+        submit_button,
     )
 
 
 @app.cell(hide_code=True)
 def _(
-    lat_lon_form,
+    alias_input,
+    lat_input,
+    lon_input,
     observatory_name_form,
     observer_enter_latlong_str,
     observer_lookup_name_str,
     observer_tabs,
     set_observers,
     src,
+    submit_button,
 ):
     # 4: Create more UI elements for Observer selection 
 
@@ -161,14 +167,13 @@ def _(
             new_obs = src.get_observer(observatory_name=observatory_name)
             set_observers(lambda current: current + [new_obs])
 
-    elif observer_tabs.value == observer_enter_latlong_str and lat_lon_form.value is not None:
-        lat = lat_lon_form.value["lat"]
-        lon = lat_lon_form.value["lon"]
-        observatory_alias = lat_lon_form.value["observatory_alias"].strip() or None
+    elif observer_tabs.value == observer_enter_latlong_str and submit_button.value:
+        lat = lat_input.value
+        lon = lon_input.value
+        observatory_alias = alias_input.value.strip() or None
         if lat is not None and lon is not None:
             new_obs = src.get_observer(lat_long_tuple=(lat, lon), alias=observatory_alias)
             set_observers(lambda current: current + [new_obs])
-
 
 
     return
@@ -529,8 +534,6 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
 
     selected_obs = observer_radio.value 
 
-
-
     return observer_map_global, observer_map_local, selected_obs
 
 
@@ -546,8 +549,6 @@ def _(mo, src):
     ]
 
     get_targets, set_targets = mo.state(initial_targets)
-
-
     return get_targets, set_targets
 
 
@@ -564,8 +565,6 @@ def _(get_targets, mo):
         options=target_options,
         label="### Step 2 of 3: Choose target",
     )
-
-
     return (target_radio,)
 
 
@@ -656,8 +655,6 @@ def _(get_targets, mo):
     )
 
 
-
-
     return (
         JPL_horizons_name_form,
         ra_dec_form,
@@ -703,8 +700,6 @@ def _(
             new_target = src.get_target(radec_tuple_deg=(ra, dec), alias=target_alias)
             set_targets(lambda current: current + [new_target])
 
-
-
     return
 
 
@@ -731,8 +726,6 @@ def _(astropy, astroquery, u):
     dec_deg = astropy.coordinates.Angle(catalog["DEJ2000"], unit=u.deg).degree
     catalog["RA_deg"] = ra_deg
     catalog["Dec_deg"] = dec_deg 
-
-
 
 
     return (catalog,)
@@ -907,8 +900,6 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
     selected_target = target_radio.value 
     fig_target, axes_target = make_target_figure(selected_target)
 
-
-
     return (selected_target,)
 
 
@@ -925,7 +916,6 @@ def _(selected_obs, selected_target, src):
     else:
         x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d = None, None, None, None
 
-    
     return sun_alt_2d, target_alt_2d, x_dates_1d, y_times_1d
 
 
@@ -951,7 +941,6 @@ def _(
         ax_visibility.set_xlim(x_dates_1d[i_min], x_dates_1d[i_max]) 
     else:
         fig_visibility = None
-    
     return i_max, i_min
 
 
@@ -970,7 +959,6 @@ def _(mo, selected_obs, selected_target, x_dates_1d):
         )
     else:
         range_sl = mo.ui.range_slider(start=0, stop=1, value=[0, 1])
-
     return (range_sl,)
 
 
@@ -984,14 +972,44 @@ def _(i_max, i_min, mo, selected_obs, selected_target, x_dates_1d):
         )
     else:
         range_sl_label = mo.md("")
+    return
 
 
+@app.cell(hide_code=True)
+def _(mo, observer_map_global, observer_map_local, selected_obs):
+    # 16: Create the observer maps (only re-runs when selected_obs changes)
+    fig_local, ax_local = observer_map_local(selected_obs)
+    fig_global, ax_global = observer_map_global(selected_obs, ax_local)
+    right_side = mo.vstack([fig_global, fig_local], align="center")
+
+    return (right_side,)
+
+
+@app.cell(hide_code=True)
+def _(mo, observer_radio, observer_tabs, right_side):
+    # 17: Main  
+
+    title_text =mo.md("##Step 1 of 3: Choose Observer")
+    add_location_dropdown = mo.accordion(
+        {"Add a location": observer_tabs},
+        expanded=False,
+    )
+    left_side = mo.vstack([title_text, observer_radio, add_location_dropdown])
+
+    choose_observer = mo.hstack(
+        [left_side, right_side],
+        widths=[40, 60], 
+        gap=4, 
+        justify="space-between",  # pushes items to opposite ends
+    )
+
+    choose_observer 
     return
 
 
 @app.cell(hide_code=True)
 def _():
-    # # Main 
+    # # Old version of main (currently re-writing)  
 
 
     # mo.vstack(
@@ -1025,7 +1043,6 @@ def _():
     #         range_sl_label 
     #     ]
     # )
-
     return
 
 
@@ -1049,132 +1066,6 @@ def _():
 
     # mo.md(f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max-i_min} days)")
 
-
-
-    return
-
-
-@app.cell(hide_code=True)
-def _(
-    mo,
-    observer_map_global,
-    observer_map_local,
-    observer_radio,
-    observer_tabs,
-    selected_obs,
-):
-    # Test new version of main (do not delete) 
-
-
-    title_text =mo.md("##Step 1 of 3: Choose Observer")
-    add_location_dropdown = mo.accordion(
-        {"Add a location": observer_tabs},
-        expanded=False,
-    )
-    left_side = mo.vstack([title_text, observer_radio, add_location_dropdown])
-
-    fig_local, ax_local = observer_map_local(selected_obs) 
-    fig_global, ax_global = observer_map_global(selected_obs, ax_local) 
-    right_side = mo.vstack([fig_global, fig_local], align="center")
-
-    choose_observer = mo.hstack(
-        [left_side, right_side],
-        widths=[40, 60], 
-        gap=4, 
-        justify="space-between",  # pushes items to opposite ends
-    )
-
-    choose_observer 
-
-
-    return
-
-
-@app.cell
-def _(mo):
-    test = mo.ui.number(
-        start=-180.0,
-        stop=180.0,
-        step=0.1,
-        label="Longitude:",
-        value=0.0, 
-        full_width=True, 
-    ) 
-
-
-    mo.hstack([test, mo.md("")], widths=[3,7]) 
-
-
-
-    return
-
-
-@app.cell
-def _():
-    # # From Marimo.io AI, needs to be tested 
-
-    # observatory_name_form = (
-    #     mo.md("{observatory_name}")
-    #     .batch(
-    #         observatory_name=mo.ui.text(
-    #             label="Observatory name:",
-    #             placeholder="e.g. 'VLA'",
-    #         )
-    #     )
-    #     .form(submit_button_label="Add location", clear_on_submit=True)
-    # )
-
-    # lat_lon_form = (
-    #     mo.md(
-    #         """
-    #         {lat}
-
-    #         {lon}
-
-    #         {observatory_alias}
-    #         """
-    #     )
-    #     .batch(
-    #         lat=mo.ui.number(
-    #             start=-90.0,
-    #             stop=90.0,
-    #             step=0.1,
-    #             label="Latitude (-90° to +90°):",
-    #             value=0.0,
-    #             full_width=True,
-    #         ),
-    #         lon=mo.ui.number(
-    #             start=-180.0,
-    #             stop=180.0,
-    #             step=0.1,
-    #             label="Longitude (-180° to +180°):",
-    #             value=0.0,
-    #             full_width=True,
-    #         ),
-    #         observatory_alias=mo.ui.text(
-    #             label="Alias (optional):",
-    #             placeholder="e.g. 'Custom Location'",
-    #         ),
-    #     )
-    #     .form(submit_button_label="Add location", clear_on_submit=True)
-    # )
-
-    # # Wrap the form in an hstack to constrain its width
-    # lat_lon_form_constrained = mo.hstack(
-    #     [lat_lon_form, mo.md("")],
-    #     widths=[3, 7],
-    # )
-
-    # observer_lookup_name_str = "Look up observatory name"
-    # observer_enter_latlong_str = "Enter lat / long coords"
-    # observer_tabs = mo.ui.tabs(
-    #     {
-    #         observer_lookup_name_str: observatory_name_form,
-    #         observer_enter_latlong_str: lat_lon_form_constrained,
-    #     },
-    #     value=observer_lookup_name_str,
-    #     orientation="horizontal",
-    # )
     return
 
 
