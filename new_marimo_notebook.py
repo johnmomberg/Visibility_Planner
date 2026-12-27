@@ -180,7 +180,7 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
+def _(ccrs, cfeature, get_observers, mo, np, plt, selected_obs):
     # 5: Create map of Earth showing observer locations 
 
 
@@ -412,15 +412,13 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
 
 
 
-    selected_obs = observer_radio.value 
+    # Create the observer maps (only re-runs when selected_obs changes)
+    observer_local_fig, observer_local_ax = plot_observer_local(selected_obs)
+    observer_global_fig, observer_global_ax = plot_observer_global(selected_obs, observer_local_ax)
+    observer_right_side = mo.vstack([observer_global_fig, observer_local_fig], align="center")
 
-    return (
-        global_figsize,
-        local_figsize,
-        plot_observer_global,
-        plot_observer_local,
-        selected_obs,
-    )
+
+    return global_figsize, local_figsize, observer_right_side
 
 
 @app.cell(hide_code=True)
@@ -621,11 +619,13 @@ def _(
     catalog,
     ccrs,
     global_figsize,
+    i_local_slider,
     local_figsize,
+    mo,
     np,
     plt,
     selected_obs,
-    target_radio,
+    selected_target,
 ):
     # 11: Create target plot 
 
@@ -726,7 +726,7 @@ def _(
 
 
 
-    def plot_target_local(selected_target): 
+    def plot_target_local(selected_target, i_local=0): 
 
         # Create figure 
         fig = plt.figure(
@@ -739,8 +739,8 @@ def _(
             return fig, local_ax 
 
          # Make local projection 
-        local_center_lat = selected_target["DEC"][0]
-        local_center_lon = selected_target["RA"][0]
+        local_center_lat = selected_target["DEC"][i_local]
+        local_center_lon = selected_target["RA"][i_local]
         local_projection = ccrs.AzimuthalEquidistant(
             central_latitude=local_center_lat,
             central_longitude=local_center_lon
@@ -770,12 +770,16 @@ def _(
 
 
 
-    selected_target = target_radio.value 
+
+    # Create the target maps (only re-runs when selected_target changes)
+    target_local_fig, target_local_ax = plot_target_local(selected_target, i_local=i_local_slider.value)
+    target_global_fig, target_global_ax = plot_target_global(selected_target, target_local_ax)
+    target_right_side = mo.vstack([target_global_fig, target_local_fig], align="center")
 
 
 
 
-    return plot_target_global, plot_target_local, selected_target
+    return (target_right_side,)
 
 
 @app.cell(hide_code=True)
@@ -851,23 +855,19 @@ def _(i_max, i_min, mo, selected_obs, selected_target, x_dates_1d):
 
 
 @app.cell(hide_code=True)
-def _(mo, plot_observer_global, plot_observer_local, selected_obs):
-    # 16: Create the observer maps (only re-runs when selected_obs changes)
-    observer_local_fig, observer_local_ax = plot_observer_local(selected_obs)
-    observer_global_fig, observer_global_ax = plot_observer_global(selected_obs, observer_local_ax)
-    observer_right_side = mo.vstack([observer_global_fig, observer_local_fig], align="center")
+def _(observer_radio):
+    # 16: Select observer that was selected by observer_radio 
+    selected_obs = observer_radio.value 
 
-    return (observer_right_side,)
+    return (selected_obs,)
 
 
-@app.cell
-def _(mo, plot_target_global, plot_target_local, selected_target):
-    # 17: Create the target maps (only re-runs when selected_target changes)
-    target_local_fig, target_local_ax = plot_target_local(selected_target)
-    target_global_fig, target_global_ax = plot_target_global(selected_target, target_local_ax)
-    target_right_side = mo.vstack([target_global_fig, target_local_fig], align="center")
+@app.cell(hide_code=True)
+def _(target_radio):
+    # 17: Select target that was selected by target_radio 
+    selected_target = target_radio.value 
 
-    return (target_right_side,)
+    return (selected_target,)
 
 
 @app.cell(hide_code=True)
@@ -891,8 +891,15 @@ def _(mo, observer_radio, observer_right_side, observer_tabs):
     return (choose_observer,)
 
 
-@app.cell
-def _(mo, target_radio, target_right_side, target_tabs):
+@app.cell(hide_code=True)
+def _(
+    i_local_slider,
+    i_local_slider_label,
+    mo,
+    target_radio,
+    target_right_side,
+    target_tabs,
+):
     # 19: Setup the choose_target section 
 
     target_title_text = mo.md("##Step 2 of 3: Choose Target")
@@ -902,7 +909,8 @@ def _(mo, target_radio, target_right_side, target_tabs):
     ) 
 
 
-    target_left_side = mo.vstack([target_title_text, target_radio, add_target_dropdown])
+
+    target_left_side = mo.vstack([target_title_text, target_radio, add_target_dropdown, i_local_slider, i_local_slider_label])
 
     choose_target = mo.hstack(
         [target_left_side, target_right_side],
@@ -915,7 +923,43 @@ def _(mo, target_radio, target_right_side, target_tabs):
     return (choose_target,)
 
 
-@app.cell
+@app.cell(hide_code=True)
+def _(mo, selected_target):
+    # 20: Create i_local_slider 
+
+    if selected_target is not None:
+        i_local_slider = mo.ui.slider(
+            start=0,
+            stop=len(selected_target["DEC"]) - 1,
+            step=1,
+            value=0,
+            show_value=False,
+            label="Zoom in point on target plot", 
+        )
+    else:
+        i_local_slider = mo.ui.slider(start=0, stop=0, value=0, show_value=False)
+
+
+
+    return (i_local_slider,)
+
+
+@app.cell(hide_code=True)
+def _(i_local_slider, mo, selected_target):
+    # 21: Create date label for i_local_slider 
+
+    if selected_target is not None: 
+        i_local_slider_label = mo.md(
+            f"{selected_target["datetime_str"][i_local_slider.value]}"
+        )
+    else:
+        i_local_slider_label = mo.md("")
+
+
+    return (i_local_slider_label,)
+
+
+@app.cell(hide_code=True)
 def _(choose_observer, choose_target, mo):
     # MAIN 
 
@@ -984,6 +1028,36 @@ def _():
 
 
     # mo.md(f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max-i_min} days)")
+
+    return
+
+
+@app.cell
+def _():
+    # To do 
+
+    # Ra/dec label on name of targets doesn't work if its a moving target 
+    # Leave there for stationary targets but remove for moving targets 
+    # Then, add the current ra/dec to the slider label along with the date 
+
+    # label target position on map: 
+    # reduce size of dots. make them stand out more. 
+    # Make the selected one have a circle around it or something 
+    # add label to plot that says date and ra/dec 
+
+    # Stars on map: rewrite code that decides their size/shape/color based on their magnitude 
+    # to make it easier to tell the difference between stars of different brightnesses 
+
+    # observer map:  
+    # make locations bigger and stand out more 
+    # add label to plot that says the name and lat/long of the selected observer 
+
+    # Add target dropdown: 
+    # Make it look more like add observer dropdown 
+
+    # x-axis range slider for visibilty map: 
+    # make it control the range of selected_target that is highlighted/bolded on the map 
+    # make it control the range of i_local values accessible by the slider 
 
     return
 
