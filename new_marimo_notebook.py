@@ -311,7 +311,7 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
 
 
 
-    def observer_map_global(selected_obs, local_ax=None): 
+    def plot_observer_global(selected_obs, local_ax=None): 
 
         # Create figure 
         fig = plt.figure(
@@ -364,7 +364,7 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
 
 
 
-    def observer_map_local(selected_obs): 
+    def plot_observer_local(selected_obs): 
 
         # Create figure 
         fig = plt.figure(
@@ -412,129 +412,15 @@ def _(ccrs, cfeature, get_observers, np, observer_radio, plt):
 
 
 
-
-    # def make_observatory_figure(selected_obs=None):
-
-    #     figure_width = 10 
-    #     width_miles = 1000 
-    #     height_miles = 500  
-
-    #     # Determine whether we need one or two plots
-    #     has_local = selected_obs is not None
-
-    #     # Calculate the ideal height of each map
-    #     global_height = figure_width / 2
-    #     local_height = figure_width * height_miles / width_miles
-
-    #     # Set figure dimensions
-    #     if has_local:
-    #         figure_height = global_height + local_height
-    #         height_ratios = [global_height, local_height]
-    #     else:
-    #         figure_height = global_height
-    #         height_ratios = [global_height]
-
-    #     # Create figure 
-    #     fig = plt.figure(
-    #         figsize=(figure_width, figure_height),
-    #         facecolor="none"
-    #     )
-    #     gs = fig.add_gridspec(
-    #         len(height_ratios), 1,
-    #         height_ratios=height_ratios,
-    #         hspace=0
-    #     )
-
-
-
-    #     # Global map 
-    #     global_projection = ccrs.Mollweide()
-    #     global_ax = fig.add_subplot(
-    #         gs[0,0], 
-    #         projection=global_projection
-    #     )
-    #     add_cartopy_features(global_ax) 
-    #     mark_all_observers(global_ax, selected_obs)
-
-
-
-    #     # Local projection and map (if selected_obs provided)
-    #     if has_local:
-
-    #         # Make local projection 
-    #         local_center_lat = selected_obs.location.lat.deg
-    #         local_center_lon = selected_obs.location.lon.deg
-    #         local_projection = ccrs.AzimuthalEquidistant(
-    #             central_latitude=local_center_lat,
-    #             central_longitude=local_center_lon
-    #         )
-
-    #         # Make local axis 
-    #         local_ax = fig.add_subplot(
-    #             gs[1, 0],
-    #             projection=local_projection
-    #         )
-    #         width = width_miles * 1609.344
-    #         height = height_miles * 1609.344
-    #         local_ax.set_xlim(-width / 2, width / 2)
-    #         local_ax.set_ylim(-height / 2, height / 2)
-    #         add_cartopy_features(local_ax, include_states=True)
-    #         mark_all_observers(local_ax, selected_obs)
-
-
-
-    #         # Draw boundary of local map on global map
-    #         xmin, xmax = local_ax.get_xlim()
-    #         ymin, ymax = local_ax.get_ylim()
-    #         x = np.linspace(xmin, xmax, 100)
-    #         y = np.linspace(ymin, ymax, 100)
-    #         border_x = np.concatenate([
-    #             x,
-    #             np.full_like(y, xmax),
-    #             x[::-1],
-    #             np.full_like(y, xmin)
-    #         ])
-    #         border_y = np.concatenate([
-    #             np.full_like(x, ymin),
-    #             y,
-    #             np.full_like(x, ymax),
-    #             y[::-1]
-    #         ])
-    #         global_ax.plot(
-    #             border_x,
-    #             border_y,
-    #             transform=local_projection,
-    #             color="red",
-    #             linewidth=1.5,
-    #             zorder=10
-    #         )
-
-    #         # Set border of local ax to be the same color as the highlight on global ax 
-    #         for spine in local_ax.spines.values():
-    #             spine.set_color("red")
-    #             spine.set_linewidth(1.5)
-
-
-
-    #         axes = [global_ax, local_ax]
-
-    #     else: 
-    #         axes = [global_ax] 
-
-    #     return fig, axes
-
-
-
-
-
-    # fig_observer, axes_observer = make_observatory_figure(selected_obs)
-
-
-
-
     selected_obs = observer_radio.value 
 
-    return observer_map_global, observer_map_local, selected_obs
+    return (
+        global_figsize,
+        local_figsize,
+        plot_observer_global,
+        plot_observer_local,
+        selected_obs,
+    )
 
 
 @app.cell(hide_code=True)
@@ -563,7 +449,6 @@ def _(get_targets, mo):
 
     target_radio = mo.ui.radio(
         options=target_options,
-        label="### Step 2 of 3: Choose target",
     )
     return (target_radio,)
 
@@ -732,11 +617,20 @@ def _(astropy, astroquery, u):
 
 
 @app.cell(hide_code=True)
-def _(catalog, ccrs, np, plt, selected_obs, target_radio):
+def _(
+    catalog,
+    ccrs,
+    global_figsize,
+    local_figsize,
+    np,
+    plt,
+    selected_obs,
+    target_radio,
+):
     # 11: Create target plot 
 
 
-    def setup_star_plot(ax, max_mag=10): 
+    def setup_star_plot(ax, selected_target=None, max_mag=10): 
 
         ax.set_facecolor("black")
 
@@ -755,8 +649,6 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
         if selected_target is not None: 
             ax.scatter(selected_target["RA"], selected_target["DEC"], transform=ccrs.PlateCarree())
 
-
-
         # Add stars to plot 
         min_size = 0.1
         max_size = 10 
@@ -767,7 +659,6 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
             (max_size, min_size)
         )
         ax.scatter(stars_to_plot["RA_deg"], stars_to_plot["Dec_deg"], s=sizes, transform=ccrs.PlateCarree(), color="white")
-
 
         if selected_obs is not None: 
             latitude = selected_obs.location.lat.deg
@@ -784,76 +675,26 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
 
 
 
-    def make_target_figure(selected_target=None):
-
-        figure_width = 10 
-        width_miles = 1000 
-        height_miles = 500 
-
-        # Determine whether we need one or two plots
-        has_local = selected_target is not None
-
-        # Calculate the ideal height of each map
-        global_height = figure_width / 2
-        local_height = figure_width * height_miles / width_miles
-
-        # Set figure dimensions
-        if has_local:
-            figure_height = global_height + local_height
-            height_ratios = [global_height, local_height]
-        else:
-            figure_height = global_height
-            height_ratios = [global_height]
+    def plot_target_global(selected_target, local_ax=None): 
 
         # Create figure 
         fig = plt.figure(
-            figsize=(figure_width, figure_height),
+            figsize=global_figsize,
             facecolor="none"
         )
-        gs = fig.add_gridspec(
-            len(height_ratios), 1,
-            height_ratios=height_ratios,
-            hspace=0
-        )
-
-
 
         # Global projection
         global_projection = ccrs.Mollweide()
         global_ax = fig.add_subplot(
-            gs[0,0], 
             projection=global_projection
         )
         global_ax.set_global()
-        setup_star_plot(global_ax, max_mag=4)
+        setup_star_plot(global_ax, selected_target, max_mag=4)
 
-
-
-        # Local projection and map (if selected_target provided)
-        if has_local:
-
-            # Make local projection 
-            local_center_lat = selected_target["DEC"][0]
-            local_center_lon = selected_target["RA"][0]
-            local_projection = ccrs.AzimuthalEquidistant(
-                central_latitude=local_center_lat,
-                central_longitude=local_center_lon
-            )
-
-            # Make local axis 
-            local_ax = fig.add_subplot(
-                gs[1, 0],
-                projection=local_projection
-            )
-            width = width_miles * 1609.344
-            height = height_miles * 1609.344
-            local_ax.set_xlim(-width / 2, width / 2)
-            local_ax.set_ylim(-height / 2, height / 2)
-            setup_star_plot(local_ax)
-
-
-
-            # Draw boundary of local map on global map
+        # Draw boundary of local map on global map
+        if local_ax is None:
+            return fig, global_ax 
+        if hasattr(local_ax, "projection"): 
             xmin, xmax = local_ax.get_xlim()
             ymin, ymax = local_ax.get_ylim()
             x = np.linspace(xmin, xmax, 100)
@@ -873,34 +714,68 @@ def _(catalog, ccrs, np, plt, selected_obs, target_radio):
             global_ax.plot(
                 border_x,
                 border_y,
-                transform=local_projection,
+                transform=local_ax.projection,
                 color="red",
                 linewidth=1.5,
                 zorder=10
             )
 
-            # Set border of local ax to be the same color as the highlight on global ax 
-            for spine in local_ax.spines.values():
-                spine.set_color("red")
-                spine.set_linewidth(1.5)
+        return fig, global_ax  
 
 
 
-            axes = [global_ax, local_ax]
-
-        else: 
-            axes = [global_ax] 
-
-        return fig, axes
 
 
+    def plot_target_local(selected_target): 
+
+        # Create figure 
+        fig = plt.figure(
+            figsize=local_figsize,
+            facecolor="none"
+        ) 
+
+        if selected_target is None: 
+            local_ax = fig.add_subplot() 
+            return fig, local_ax 
+
+         # Make local projection 
+        local_center_lat = selected_target["DEC"][0]
+        local_center_lon = selected_target["RA"][0]
+        local_projection = ccrs.AzimuthalEquidistant(
+            central_latitude=local_center_lat,
+            central_longitude=local_center_lon
+        )
+
+        # Make local axis 
+        local_ax = fig.add_subplot(
+            projection=local_projection
+        )
+        width_miles = 1000 
+        height_miles = 500  
+        meters_per_mile = 1609.344
+        width = width_miles * meters_per_mile 
+        height = height_miles * meters_per_mile 
+        local_ax.set_xlim(-width / 2, width / 2)
+        local_ax.set_ylim(-height / 2, height / 2)
+        setup_star_plot(local_ax, selected_target)
+
+        # Set border of local ax to be the same color as the highlight on global ax 
+        for spine in local_ax.spines.values():
+            spine.set_color("red")
+            spine.set_linewidth(1.5)
+
+        fig.tight_layout() 
+
+        return fig, local_ax  
 
 
 
     selected_target = target_radio.value 
-    fig_target, axes_target = make_target_figure(selected_target)
 
-    return (selected_target,)
+
+
+
+    return plot_target_global, plot_target_local, selected_target
 
 
 @app.cell(hide_code=True)
@@ -976,34 +851,78 @@ def _(i_max, i_min, mo, selected_obs, selected_target, x_dates_1d):
 
 
 @app.cell(hide_code=True)
-def _(mo, observer_map_global, observer_map_local, selected_obs):
+def _(mo, plot_observer_global, plot_observer_local, selected_obs):
     # 16: Create the observer maps (only re-runs when selected_obs changes)
-    fig_local, ax_local = observer_map_local(selected_obs)
-    fig_global, ax_global = observer_map_global(selected_obs, ax_local)
-    right_side = mo.vstack([fig_global, fig_local], align="center")
+    observer_local_fig, observer_local_ax = plot_observer_local(selected_obs)
+    observer_global_fig, observer_global_ax = plot_observer_global(selected_obs, observer_local_ax)
+    observer_right_side = mo.vstack([observer_global_fig, observer_local_fig], align="center")
 
-    return (right_side,)
+    return (observer_right_side,)
+
+
+@app.cell
+def _(mo, plot_target_global, plot_target_local, selected_target):
+    # 17: Create the target maps (only re-runs when selected_target changes)
+    target_local_fig, target_local_ax = plot_target_local(selected_target)
+    target_global_fig, target_global_ax = plot_target_global(selected_target, target_local_ax)
+    target_right_side = mo.vstack([target_global_fig, target_local_fig], align="center")
+
+    return (target_right_side,)
 
 
 @app.cell(hide_code=True)
-def _(mo, observer_radio, observer_tabs, right_side):
-    # 17: Main  
+def _(mo, observer_radio, observer_right_side, observer_tabs):
+    # 18: Setup the choose_observer section   
 
-    title_text =mo.md("##Step 1 of 3: Choose Observer")
+    observer_title_text =mo.md("##Step 1 of 3: Choose Observer")
     add_location_dropdown = mo.accordion(
         {"Add a location": observer_tabs},
         expanded=False,
     )
-    left_side = mo.vstack([title_text, observer_radio, add_location_dropdown])
+    observer_left_side = mo.vstack([observer_title_text, observer_radio, add_location_dropdown])
 
     choose_observer = mo.hstack(
-        [left_side, right_side],
+        [observer_left_side, observer_right_side],
         widths=[40, 60], 
         gap=4, 
         justify="space-between",  # pushes items to opposite ends
     )
 
-    choose_observer 
+    return (choose_observer,)
+
+
+@app.cell
+def _(mo, target_radio, target_right_side, target_tabs):
+    # 19: Setup the choose_target section 
+
+    target_title_text = mo.md("##Step 2 of 3: Choose Target")
+    add_target_dropdown = mo.accordion(
+        {"Add a target": target_tabs}, 
+        expanded=False 
+    ) 
+
+
+    target_left_side = mo.vstack([target_title_text, target_radio, add_target_dropdown])
+
+    choose_target = mo.hstack(
+        [target_left_side, target_right_side],
+        widths=[40, 60], 
+        gap=4, 
+        justify="space-between",  # pushes items to opposite ends
+    )
+
+
+    return (choose_target,)
+
+
+@app.cell
+def _(choose_observer, choose_target, mo):
+    # MAIN 
+
+    mo.vstack([choose_observer, choose_target])
+
+
+
     return
 
 
