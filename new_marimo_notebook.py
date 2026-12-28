@@ -53,7 +53,7 @@ def _(get_observers, mo):
     # 2: Create observer radio 
 
     def format_observer_label(observer):
-        return f"{observer.name}: {observer.coord_str}"
+        return f"{observer.name} ({observer.coord_str})"
 
     observer_options = {format_observer_label(obs): obs for obs in get_observers()}
 
@@ -287,8 +287,8 @@ def _(ccrs, cfeature, get_observers, mo, np, plt, selected_obs):
             add_observer_marker(
                 ax, 
                 unselected_observer,
-                color="dodgerblue", 
-                s=15, 
+                color="blue", 
+                s=50, 
                 zorder=9, 
                 edgecolor="black", 
             ) 
@@ -298,7 +298,7 @@ def _(ccrs, cfeature, get_observers, mo, np, plt, selected_obs):
             ax, 
             selected_obs, 
             color="red", 
-            s=30, 
+            s=100, 
             zorder=10, 
             edgecolor="black", 
         )
@@ -403,6 +403,31 @@ def _(ccrs, cfeature, get_observers, mo, np, plt, selected_obs):
             spine.set_color("red")
             spine.set_linewidth(1.5)
 
+        # Add information box
+        local_ax.annotate(
+            f"{selected_obs.name}\n"
+            f"Lat: {selected_obs.location.lat.deg:.2f}, \nLong: {selected_obs.location.lon.deg:.2f}",
+            xy=(local_center_lon, local_center_lat),
+            xycoords=ccrs.PlateCarree()._as_mpl_transform(local_ax),
+            xytext=(0, 30),
+            textcoords='offset points',
+            ha='center',
+            va='bottom',
+            color='black',
+            fontsize=14,
+            bbox=dict(
+                boxstyle='round,pad=0.4',
+                facecolor='white',
+                edgecolor='black',
+                alpha=0.9,
+            ),
+            arrowprops=dict(
+                arrowstyle='->',
+                color='black',
+                linewidth=1.5,
+            ),
+        )
+
         fig.tight_layout() 
 
         return fig, local_ax 
@@ -440,8 +465,11 @@ def _(mo, src):
 def _(get_targets, mo):
     # 7: Create target radio 
 
-    def format_target_label(target):
-        return f"{target["targetname"][0]}, {target["RA"][0]}, {target["DEC"][0]}"
+    def format_target_label(target): 
+        if target["DEC_rate"][0] == 0: 
+            return f"{target["targetname"][0]} ({target["RA"][0]:.2f}° RA, {target["DEC"][0]:.2f}° dec)"
+        else: 
+            return f"{target["targetname"][0]} (moving target)"
 
     target_options = {format_target_label(target): target for target in get_targets()}
 
@@ -489,44 +517,46 @@ def _(get_targets, mo):
 
 
 
-    ra_dec_form = (
-        mo.md(
-            """
-            {ra} (0.0° to 360.0°)
 
-            {dec} (-90.0° to +90.0°)
-
-            {target_alias}
-            """
-        )
-        .batch(
-            ra=mo.ui.number(
-                start=0.0,
-                stop=360.0,
-                step=0.1,
-                label="Right ascension:",
-            ),
-            dec=mo.ui.number(
-                start=-90.0,
-                stop=90.0,
-                step=0.1,
-                label="Declination:",
-            ),
-            target_alias=mo.ui.text(
-                label="Alias (optional):",
-                placeholder="e.g. 'Custom Target'",
-            ),
-        )
-        .form(submit_button_label="Add target", clear_on_submit=True)
+    ra_input = mo.ui.number(
+        start=0.0, stop=360.0, step=0.1, value=0.0, full_width=True
+    )
+    ra_row = mo.hstack(
+        [mo.md("**Right Ascension:**"), ra_input, mo.md("(0° to 360°)")],
+        widths=[5, 2, 4],
+        align="center",
     )
 
+    dec_input = mo.ui.number(
+        start=-180.0, stop=180.0, step=0.1, value=0.0, full_width=True
+    )
+    dec_row = mo.hstack(
+        [mo.md("**Declination:**"), dec_input, mo.md("(-90° to +90°)")],
+        widths=[4, 2, 4],
+        align="center",
+    )
+
+    target_alias_input = mo.ui.text(
+        placeholder="e.g. 'Custom Target'", full_width=True
+    )
+    target_alias_row = mo.hstack(
+        [mo.md("**Alias (optional):**"), target_alias_input, mo.md("")],
+        widths=[4, 6, 0.2],
+        align="center",
+    )
+
+    target_submit_button = mo.ui.run_button(label="Add target")
+    target_submit_row = mo.hstack([mo.md(""), target_submit_button], widths=[7, 3])
+
+    ra_dec_form = mo.vstack([ra_row, dec_row, target_alias_row, target_submit_row])
 
 
 
 
-    target_lookup_simbad_str = "Look up target name on Simbad" 
-    target_lookup_jpl_horizons_str = "Look up target name on JPL Horizons" 
-    target_enter_radec = "Enter right ascension / declination coordinates"
+
+    target_lookup_simbad_str = "SIMBAD" 
+    target_lookup_jpl_horizons_str = "JPL Horizons" 
+    target_enter_radec = "RA / dec coords"
     target_tabs = mo.ui.tabs(
         {
             target_lookup_simbad_str: simbad_name_form, 
@@ -534,17 +564,20 @@ def _(get_targets, mo):
             target_enter_radec: ra_dec_form,
         },
         value=target_lookup_simbad_str, 
-        orientation="vertical",
+        orientation="horizontal",
     )
 
 
     return (
         JPL_horizons_name_form,
-        ra_dec_form,
+        dec_input,
+        ra_input,
         simbad_name_form,
+        target_alias_input,
         target_enter_radec,
         target_lookup_jpl_horizons_str,
         target_lookup_simbad_str,
+        target_submit_button,
         target_tabs,
     )
 
@@ -552,13 +585,16 @@ def _(get_targets, mo):
 @app.cell(hide_code=True)
 def _(
     JPL_horizons_name_form,
-    ra_dec_form,
+    dec_input,
+    ra_input,
     set_targets,
     simbad_name_form,
     src,
+    target_alias_input,
     target_enter_radec,
     target_lookup_jpl_horizons_str,
     target_lookup_simbad_str,
+    target_submit_button,
     target_tabs,
 ):
     # 9: Create more UI elements for Target selection 
@@ -575,13 +611,14 @@ def _(
             new_target = src.get_target(JPL_horizons_name=target_name)
             set_targets(lambda current: current + [new_target])
 
-    elif target_tabs.value == target_enter_radec and ra_dec_form.value is not None:
-        ra = ra_dec_form.value["ra"]
-        dec = ra_dec_form.value["dec"]
-        target_alias = ra_dec_form.value["target_alias"].strip() or None
+    elif target_tabs.value == target_enter_radec and target_submit_button.value:
+        ra = ra_input.value
+        dec = dec_input.value
+        target_alias = target_alias_input.value.strip() or None
         if ra is not None and dec is not None:
             new_target = src.get_target(radec_tuple_deg=(ra, dec), alias=target_alias)
             set_targets(lambda current: current + [new_target])
+
 
     return
 
@@ -630,24 +667,28 @@ def _(
     # 11: Create target plot 
 
 
-    def setup_star_plot(ax, selected_target=None, max_mag=10): 
 
-        ax.set_facecolor("black")
+    def add_gridlines(ax, deg_spacing=15): 
 
         # Latitude/longitude lines
         ax.gridlines(
             crs=ccrs.PlateCarree(),
-            color="#595959",
-            linewidth=0.6,
-            xlocs=range(-180, 151, 15),
-            ylocs=range(-90, 91, 15),
+            color="#3f3f3f",
+            linewidth=0.8,
+            xlocs=np.arange(-180, 179.999, deg_spacing),
+            ylocs=np.arange(-90, 89.999, deg_spacing),
             zorder=2
         )
+
+
+
+
+    def setup_star_plot(ax, selected_obs=None, max_mag=10): 
+
+        ax.set_facecolor("black")
+
         ra_range = np.linspace(0, 360, 1000)
         ax.plot(ra_range, np.zeros_like(ra_range), color="white", lw=0.6, transform=ccrs.PlateCarree())
-
-        if selected_target is not None: 
-            ax.scatter(selected_target["RA"], selected_target["DEC"], transform=ccrs.PlateCarree())
 
         # Add stars to plot 
         min_size = 0.1
@@ -660,9 +701,10 @@ def _(
         )
         ax.scatter(stars_to_plot["RA_deg"], stars_to_plot["Dec_deg"], s=sizes, transform=ccrs.PlateCarree(), color="white")
 
+        # Show minimum/maximum declination available to the selected observer 
         if selected_obs is not None: 
             latitude = selected_obs.location.lat.deg
-            min_altitude = 0 
+            min_altitude = 0 # connect this to a slider later 
             dec_min = latitude + min_altitude - 90
             dec_max = latitude + 90 - min_altitude
             dec_min = max(-90, dec_min)
@@ -675,7 +717,7 @@ def _(
 
 
 
-    def plot_target_global(selected_target, local_ax=None): 
+    def plot_target_global(selected_target, selected_obs, local_ax=None): 
 
         # Create figure 
         fig = plt.figure(
@@ -689,7 +731,18 @@ def _(
             projection=global_projection
         )
         global_ax.set_global()
-        setup_star_plot(global_ax, selected_target, max_mag=4)
+
+        setup_star_plot(global_ax, selected_obs=selected_obs, max_mag=4)
+        add_gridlines(global_ax, deg_spacing=15) 
+
+        # Add dots showing path of selected_target 
+        if selected_target is not None: 
+            global_ax.scatter(
+                selected_target["RA"], selected_target["DEC"], 
+                color="lime", 
+                s=2, 
+                transform=ccrs.PlateCarree(), 
+            )
 
         # Draw boundary of local map on global map
         if local_ax is None:
@@ -715,7 +768,7 @@ def _(
                 border_x,
                 border_y,
                 transform=local_ax.projection,
-                color="red",
+                color="deepskyblue",
                 linewidth=1.5,
                 zorder=10
             )
@@ -726,7 +779,7 @@ def _(
 
 
 
-    def plot_target_local(selected_target, i_local=0): 
+    def plot_target_local(selected_target, selected_obs=None, i_local=0): 
 
         # Create figure 
         fig = plt.figure(
@@ -750,19 +803,39 @@ def _(
         local_ax = fig.add_subplot(
             projection=local_projection
         )
-        width_miles = 1000 
-        height_miles = 500  
-        meters_per_mile = 1609.344
-        width = width_miles * meters_per_mile 
-        height = height_miles * meters_per_mile 
-        local_ax.set_xlim(-width / 2, width / 2)
-        local_ax.set_ylim(-height / 2, height / 2)
-        setup_star_plot(local_ax, selected_target)
+
+        circum_earth = 40_075_017 # Circumference of the Earth, meters 
+        width_degrees = 15  
+        width_meters = width_degrees/360 * circum_earth 
+        height_meters = width_meters/2 
+        local_ax.set_xlim(-width_meters / 2, width_meters / 2)
+        local_ax.set_ylim(-height_meters / 2, height_meters / 2)
+    
+        setup_star_plot(local_ax, selected_obs=selected_obs)
+        add_gridlines(local_ax, deg_spacing=5) 
 
         # Set border of local ax to be the same color as the highlight on global ax 
         for spine in local_ax.spines.values():
-            spine.set_color("red")
+            spine.set_color("deepskyblue")
             spine.set_linewidth(1.5)
+
+        # Add dots showing path of selected_target 
+        if selected_target is not None: 
+            local_ax.scatter(
+                selected_target["RA"], selected_target["DEC"], 
+                color="lime", 
+                s=10, 
+                alpha=0.2, 
+                transform=ccrs.PlateCarree(), 
+            )
+
+            # Highlight selected point 
+            local_ax.scatter(
+                local_center_lon, local_center_lat, 
+                color='lime', 
+                s=20, 
+                transform=ccrs.PlateCarree(), 
+            )  
 
         fig.tight_layout() 
 
@@ -772,8 +845,8 @@ def _(
 
 
     # Create the target maps (only re-runs when selected_target changes)
-    target_local_fig, target_local_ax = plot_target_local(selected_target, i_local=i_local_slider.value)
-    target_global_fig, target_global_ax = plot_target_global(selected_target, target_local_ax)
+    target_local_fig, target_local_ax = plot_target_local(selected_target=selected_target, selected_obs=selected_obs, i_local=i_local_slider.value)
+    target_global_fig, target_global_ax = plot_target_global(selected_target=selected_target, selected_obs=selected_obs, local_ax=target_local_ax)
     target_right_side = mo.vstack([target_global_fig, target_local_fig], align="center")
 
 
@@ -933,8 +1006,8 @@ def _(mo, selected_target):
             stop=len(selected_target["DEC"]) - 1,
             step=1,
             value=0,
-            show_value=False,
-            label="Zoom in point on target plot", 
+            show_value=False, 
+            full_width=True, 
         )
     else:
         i_local_slider = mo.ui.slider(start=0, stop=0, value=0, show_value=False)
@@ -949,11 +1022,10 @@ def _(i_local_slider, mo, selected_target):
     # 21: Create date label for i_local_slider 
 
     if selected_target is not None: 
-        i_local_slider_label = mo.md(
-            f"{selected_target["datetime_str"][i_local_slider.value]}"
-        )
+        i_local_slider_label = f"{selected_target["datetime_str"][i_local_slider.value]} \nRA: {selected_target["RA"][i_local_slider.value]:.2f}, Dec: {selected_target["DEC"][i_local_slider.value]:.2f}" 
     else:
         i_local_slider_label = mo.md("")
+
 
 
     return (i_local_slider_label,)
@@ -1036,28 +1108,16 @@ def _():
 def _():
     # To do 
 
-    # Ra/dec label on name of targets doesn't work if its a moving target 
-    # Leave there for stationary targets but remove for moving targets 
-    # Then, add the current ra/dec to the slider label along with the date 
-
-    # label target position on map: 
-    # reduce size of dots. make them stand out more. 
-    # Make the selected one have a circle around it or something 
-    # add label to plot that says date and ra/dec 
-
     # Stars on map: rewrite code that decides their size/shape/color based on their magnitude 
     # to make it easier to tell the difference between stars of different brightnesses 
-
-    # observer map:  
-    # make locations bigger and stand out more 
-    # add label to plot that says the name and lat/long of the selected observer 
-
-    # Add target dropdown: 
-    # Make it look more like add observer dropdown 
 
     # x-axis range slider for visibilty map: 
     # make it control the range of selected_target that is highlighted/bolded on the map 
     # make it control the range of i_local values accessible by the slider 
+
+    # Target map: make it zoom in as far as the observer's field of view 
+    # Add controls to set the field of view. Then allow you to zoom out by a factor of 1, 2, etc. adn adjust the rotation angle. 
+
 
     return
 
