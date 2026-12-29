@@ -690,16 +690,55 @@ def _(
         ra_range = np.linspace(0, 360, 1000)
         ax.plot(ra_range, np.zeros_like(ra_range), color="white", lw=0.6, transform=ccrs.PlateCarree())
 
+
+        ##### 
+        # # Old version 
         # Add stars to plot 
-        min_size = 0.1
-        max_size = 10 
+        # min_size = 0.1
+        # max_size = 10 
+        # stars_to_plot = catalog[catalog["Vmag"] <= max_mag]
+        # sizes = np.interp(
+        #     stars_to_plot["Vmag"],
+        #     (stars_to_plot["Vmag"].min(), stars_to_plot["Vmag"].max()),
+        #     (max_size, min_size)
+        # )
+        # ax.scatter(stars_to_plot["RA_deg"], stars_to_plot["Dec_deg"], s=sizes, transform=ccrs.PlateCarree(), color="white")
+        #####
+
+
+        #####
+        # New version 
         stars_to_plot = catalog[catalog["Vmag"] <= max_mag]
-        sizes = np.interp(
-            stars_to_plot["Vmag"],
-            (stars_to_plot["Vmag"].min(), stars_to_plot["Vmag"].max()),
-            (max_size, min_size)
-        )
-        ax.scatter(stars_to_plot["RA_deg"], stars_to_plot["Dec_deg"], s=sizes, transform=ccrs.PlateCarree(), color="white")
+
+        # (minimum, maximum, color, marker size)
+        plot_ranges = [
+            (None, 0, '#ffffff', 32),
+            (0, 2, '#c4c4c4', 16),
+            (2, 4, '#a1a1a1', 8),
+            (4, 6, '#777777', 4),
+            (6, 8, '#555555', 2),
+            (8, None, '#333333', 1),
+        ]
+
+        for lower, upper, color, size in plot_ranges:
+
+            # Identify values within this range
+            if lower is None:
+                mask3 = stars_to_plot["Vmag"] < upper
+            elif upper is None:
+                mask3 = stars_to_plot["Vmag"] >= lower
+            else:
+                mask3 = (stars_to_plot["Vmag"] >= lower) & (stars_to_plot["Vmag"] < upper)
+
+            # Plot points
+            ax.scatter(
+                stars_to_plot["RA_deg"][mask3], stars_to_plot["Dec_deg"][mask3],
+                color=color,
+                s=size,
+                transform=ccrs.PlateCarree() 
+            )
+        #####
+
 
         # Show minimum/maximum declination available to the selected observer 
         if selected_obs is not None: 
@@ -1108,8 +1147,12 @@ def _():
 def _():
     # To do 
 
+    # BACK EVERYTHING UP!! 
+    # Make sure i can immediately switch to my old laptop 
+
     # Stars on map: rewrite code that decides their size/shape/color based on their magnitude 
     # to make it easier to tell the difference between stars of different brightnesses 
+    # New idea: Choose a min and max mag and everything outside of that range gets clipped 
 
     # x-axis range slider for visibilty map: 
     # make it control the range of selected_target that is highlighted/bolded on the map 
@@ -1119,6 +1162,159 @@ def _():
     # Add controls to set the field of view. Then allow you to zoom out by a factor of 1, 2, etc. adn adjust the rotation angle. 
 
 
+    return
+
+
+@app.cell
+def _():
+    # # # magnitudes = catalog["Vmag"] 
+
+    # # # # magnitudes[:10]
+
+    # # # test = np.round(magnitudes)
+    # # # # test = test - np.min(test)
+
+    # # # # test
+
+
+
+
+    # # Example data
+    # values = np.array(catalog["Vmag"]) 
+    # x = np.random.rand(len(values))
+    # y = np.random.rand(len(values))
+
+    # # Define value bins
+    # bins = np.array([-2, 0, 2, 4, 6, 8, 10, 12])
+    # bin_indices = np.digitize(values, bins[1:], right=False)
+
+    # # Define marker sizes and colors for each bin
+    # sizes = np.array([
+    #     10, # -2 to 0 
+    #     9, # 0 to 2 
+    #     8, # 2 to 4 
+    #     7, # 4 to 6 
+    #     6, # 6 to 8 
+    #     5, # 8 to 10 
+    #     4, # 10 to 12 
+    # ])
+    # colors = [
+    #     'white', 'blue', 'red', 'green', 
+    #     'yellow', 'orange', 'purple', 
+    # ]
+
+
+    # # fig = plt.figure()
+    # # ax33 = fig.add_subplot() 
+
+
+    # # Plot each point using its corresponding size and color
+    # for i in range(10):
+    #     mask2 = bin_indices == i
+
+    #     ax33.scatter(
+    #         x[mask2], y[mask2],
+    #         s=sizes[i],
+    #         color=colors[i],
+    #     )
+
+    # ax33.set_facecolor("black")
+
+    # plt.show() 
+
+
+
+
+
+
+    return
+
+
+@app.cell
+def _():
+    # # (minimum, maximum, color, marker size)
+    # plot_ranges = [
+    #     (None, 0, '#ffffff', 32),
+    #     (0, 2, '#c4c4c4', 16),
+    #     (2, 4, '#a1a1a1', 8),
+    #     (4, 6, '#777777', 4),
+    #     (6, 8, '#555555', 2),
+    #     (8, None, '#333333', 1),
+    # ]
+
+
+    # values = catalog["Vmag"]  
+    # x = np.random.rand(len(values))
+    # y = np.random.rand(len(values))
+
+    # fig = plt.figure(figsize=(15, 10))
+    # ax33 = fig.add_subplot() 
+
+
+    # for lower, upper, color, size in plot_ranges:
+
+    #     # Identify values within this range
+    #     if lower is None:
+    #         mask3 = values < upper
+    #     elif upper is None:
+    #         mask3 = values >= lower
+    #     else:
+    #         mask3 = (values >= lower) & (values < upper)
+
+    #     # Plot points
+    #     ax33.scatter(
+    #         x[mask3], y[mask3],
+    #         color=color,
+    #         s=size,
+    #     )
+
+    # ax33.set_facecolor("black")
+
+
+    # plt.xlim((0.4, 0.45))
+    # plt.ylim((0.4, 0.45))
+
+    # plt.show() 
+
+
+    return
+
+
+@app.cell
+def _():
+    # mag = catalog["Vmag"] 
+    # mag_rel = np.max(mag) 
+    # flux_rel = 1 
+
+    # flux = 10**(-1/2.5 * (mag - mag_rel)) * flux_rel 
+
+    # # test = np.sqrt(-np.log(1/flux)) 
+
+
+
+    # # Set desired output range
+    # new_min = 1
+    # new_max = 100 
+
+    # # Original range
+    # old_min = np.min(flux)
+    # old_max = np.max(flux)
+
+    # # Rescale values
+    # new_values = new_min + (
+    #     (flux - old_min) / (old_max - old_min)
+    # ) * (new_max - new_min)
+
+
+    # x = np.random.rand(len(flux))
+    # y = np.random.rand(len(flux))
+
+    # plt.scatter(x, y, s=new_values)
+
+    # # plt.xlim((0.4, 0.6))
+    # # plt.ylim((0.4, 0.6))
+
+    # plt.show() 
     return
 
 
