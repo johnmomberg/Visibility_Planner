@@ -1251,8 +1251,9 @@ def plot_visibility(
                 # )
                 target_cbar = fig.colorbar(mappable, cax=cax)
                 target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
-                target_cbar.ax.xaxis.set_label_position('bottom')
-                target_cbar.ax.axhline(target_min_alt, color=target_border_color, lw=1)
+                target_cbar.ax.xaxis.set_label_position('bottom') 
+                if highlight_target_above_horizon: 
+                    target_cbar.ax.axhline(target_min_alt, color=target_border_color, lw=1)
 
             # Set up Twilight Levels colorbar 
             elif name == "twilight":
@@ -1268,7 +1269,8 @@ def plot_visibility(
                 twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
                 twilight_cbar.ax.xaxis.set_label_position('bottom')
 
-                twilight_cbar.ax.axhline(sun_max_alt, color=night_border_color, lw=1)
+                if highlight_night: 
+                    twilight_cbar.ax.axhline(sun_max_alt, color=night_border_color, lw=1)
 
     ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
     

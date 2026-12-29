@@ -653,6 +653,7 @@ def _(astropy, astroquery, u):
 
 @app.cell(hide_code=True)
 def _(
+    astropy,
     catalog,
     ccrs,
     global_figsize,
@@ -661,8 +662,11 @@ def _(
     mo,
     np,
     plt,
+    range_sl,
     selected_obs,
     selected_target,
+    target_min_altitude,
+    x_dates_1d,
 ):
     # 11: Create target plot 
 
@@ -743,15 +747,15 @@ def _(
         # Show minimum/maximum declination available to the selected observer 
         if selected_obs is not None: 
             latitude = selected_obs.location.lat.deg
-            min_altitude = 0 # connect this to a slider later 
+            min_altitude = target_min_altitude.value 
             dec_min = latitude + min_altitude - 90
             dec_max = latitude + 90 - min_altitude
             dec_min = max(-90, dec_min)
             dec_max = min(90, dec_max) 
             ax.plot(ra_range, dec_min*np.ones_like(ra_range), color="orange", transform=ccrs.PlateCarree())
-            ax.plot(ra_range, dec_max*np.ones_like(ra_range), color="orange", transform=ccrs.PlateCarree())
+            ax.plot(ra_range, dec_max*np.ones_like(ra_range), color="orange", transform=ccrs.PlateCarree(), label="Min/max observable \ndeclination")
 
-
+            ax.legend()
 
 
 
@@ -775,9 +779,35 @@ def _(
         add_gridlines(global_ax, deg_spacing=15) 
 
         # Add dots showing path of selected_target 
+
         if selected_target is not None: 
+
             global_ax.scatter(
                 selected_target["RA"], selected_target["DEC"], 
+                color="#062c00", 
+                s=2, 
+                transform=ccrs.PlateCarree(), 
+            )
+
+            if selected_obs is not None: 
+                # Reference values from visibility plot slider 
+                date_start = x_dates_1d[range_sl.value[0]]
+                date_end = x_dates_1d[range_sl.value[1]]
+
+                # Convert start/end dates to Julian Dates
+                jd_start = astropy.time.Time(date_start.to_pydatetime()).jd
+                jd_end = astropy.time.Time(date_end.to_pydatetime()).jd
+
+                # Crop Astropy table
+                selected_target_cropped = selected_target[
+                    (selected_target['datetime_jd'] >= jd_start) &
+                    (selected_target['datetime_jd'] <= jd_end)
+                ]
+            else: 
+                selected_target_cropped = selected_target 
+
+            global_ax.scatter(
+                selected_target_cropped["RA"], selected_target_cropped["DEC"], 
                 color="lime", 
                 s=2, 
                 transform=ccrs.PlateCarree(), 
@@ -912,27 +942,49 @@ def _(selected_obs, selected_target, src):
 
 @app.cell(hide_code=True)
 def _(
+    angle_input,
+    highlight_night,
+    highlight_target_above_horizon,
+    include_twilight_bg,
+    plot_appearance,
     range_sl,
     selected_obs,
     selected_target,
+    show_target_altitude,
     src,
     sun_alt_2d,
     target_alt_2d,
+    target_min_altitude,
     x_dates_1d,
     y_times_1d,
 ):
     # 13: Create visibility plot 
 
     if selected_obs is not None and selected_target is not None:
+
+        if plot_appearance.value == True: 
+            d_or_c = "contour" 
+        else: 
+            d_or_c = "discrete" 
+
         fig_visibility, ax_visibility = src.plot_visibility(
             x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d,
-            selected_obs, selected_target, target_min_alt=15
+            selected_obs, selected_target, 
+            sun_max_alt=-angle_input.value, 
+            target_min_alt=target_min_altitude.value, 
+            include_twilight_bg=include_twilight_bg.value, 
+            highlight_night = highlight_night.value, 
+            highlight_target_above_horizon=highlight_target_above_horizon.value, 
+            show_target_altitude = show_target_altitude.value, 
+            discrete_or_contour = d_or_c, 
         )
-        i_min, i_max = range_sl.value
-        ax_visibility.set_xlim(x_dates_1d[i_min], x_dates_1d[i_max]) 
+        ax_visibility.set_xlim(x_dates_1d[range_sl.value[0]], x_dates_1d[range_sl.value[1]]) 
     else:
         fig_visibility = None
-    return i_max, i_min
+
+
+
+    return (fig_visibility,)
 
 
 @app.cell(hide_code=True)
@@ -947,23 +999,24 @@ def _(mo, selected_obs, selected_target, x_dates_1d):
             value=[0, len(x_dates_1d) - 1],
             show_value=False,
             label="X-axis date range", 
+            full_width=True, 
         )
     else:
-        range_sl = mo.ui.range_slider(start=0, stop=1, value=[0, 1])
+        range_sl = mo.ui.range_slider(start=0, stop=0, value=[0, 0])
     return (range_sl,)
 
 
 @app.cell(hide_code=True)
-def _(i_max, i_min, mo, selected_obs, selected_target, x_dates_1d):
+def _(mo, range_sl, selected_obs, selected_target, x_dates_1d):
     # 15: Create label below x-axis range slider 
 
     if selected_obs is not None and selected_target is not None and x_dates_1d is not None:
         range_sl_label = mo.md(
-            f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max - i_min} days)"
+            f"Selected range: **{x_dates_1d[range_sl.value[0]].date()}** → **{x_dates_1d[range_sl.value[1]].date()}** ({range_sl.value[1] - range_sl.value[0]} days)"
         )
     else:
         range_sl_label = mo.md("")
-    return
+    return (range_sl_label,)
 
 
 @app.cell(hide_code=True)
@@ -986,7 +1039,7 @@ def _(target_radio):
 def _(mo, observer_radio, observer_right_side, observer_tabs):
     # 18: Setup the choose_observer section   
 
-    observer_title_text =mo.md("##Step 1 of 3: Choose Observer")
+    observer_title_text = mo.md("##Step 1 of 3: Choose Observer")
     add_location_dropdown = mo.accordion(
         {"Add a location": observer_tabs},
         expanded=False,
@@ -1070,53 +1123,99 @@ def _(i_local_slider, mo, selected_target):
     return (i_local_slider_label,)
 
 
+@app.cell
+def _(mo):
+    # 22: Create detailed plot controls 
+
+    include_twilight_bg = mo.ui.checkbox(value=True, label="Bg twilight levels") 
+    highlight_night = mo.ui.checkbox(value=True, label="Highlight night") 
+    highlight_target_above_horizon = mo.ui.checkbox(value=True, label="Highlight target visible")
+    show_target_altitude = mo.ui.checkbox(value=True, label="Display target altitude")
+    plot_appearance = mo.ui.checkbox(value=True, label="Smooth values")
+
+    # min_sun_angle_below_horizon = mo.ui.number(start=0.0, stop=18.0, step=6.0, value=12.0, label="Night: sun >")
+
+    # min_sun_angle_below_horizon = (
+    #     mo.md("Night: Sun at least {angle}° below horizon")
+    #     .batch(
+    #         angle=mo.ui.number(start=0.0, stop=18.0, step=6.0, value=12.0)
+    #     )
+    # )
+
+    angle_input = mo.ui.number(start=0.0, stop=18.0, step=6.0, value=12.0, full_width=True)
+
+    min_sun_angle_below_horizon = mo.hstack(
+        ["sun", angle_input, mo.md("° below horizon")],
+        widths=[1, 2, 4],
+        align="center",
+    )
+
+
+    target_min_altitude = mo.ui.number(start=0.0, stop=45.0, step=5.0, value=25.0, label="Minimum target altitude:") 
+
+
+    return (
+        angle_input,
+        highlight_night,
+        highlight_target_above_horizon,
+        include_twilight_bg,
+        min_sun_angle_below_horizon,
+        plot_appearance,
+        show_target_altitude,
+        target_min_altitude,
+    )
+
+
+@app.cell
+def _(
+    fig_visibility,
+    highlight_night,
+    highlight_target_above_horizon,
+    include_twilight_bg,
+    min_sun_angle_below_horizon,
+    mo,
+    plot_appearance,
+    range_sl,
+    range_sl_label,
+    show_target_altitude,
+    target_min_altitude,
+):
+    # 22: Create part 3 
+
+    visibility_title_text = mo.md("##Step 3 of 3: View visibility")
+
+    plot_options = mo.vstack([
+        include_twilight_bg, 
+        highlight_night, 
+        highlight_target_above_horizon, 
+        show_target_altitude, 
+        plot_appearance, 
+        mo.md(f"**Darkness threshold:**"), 
+        min_sun_angle_below_horizon, 
+        mo.md(f"**Target altitude threshold:**"), 
+        target_min_altitude 
+    ])
+
+    fig_and_controls_left = mo.hstack(
+        [plot_options, fig_visibility],
+        widths=[1, 4],
+        align="start",
+    )
+
+    visibility_controls = mo.vstack([visibility_title_text, fig_and_controls_left, range_sl, range_sl_label])
+
+
+    return (visibility_controls,)
+
+
 @app.cell(hide_code=True)
-def _(choose_observer, choose_target, mo):
+def _(choose_observer, choose_target, mo, visibility_controls):
     # MAIN 
 
-    mo.vstack([choose_observer, choose_target])
+    mo.vstack([choose_observer, choose_target, visibility_controls])
 
 
 
-    return
-
-
-@app.cell(hide_code=True)
-def _():
-    # # Old version of main (currently re-writing)  
-
-
-    # mo.vstack(
-    #     [
-    #         mo.hstack(
-    #             [ 
-    #                 observer_radio, 
-    #                 fig_observer, 
-    #             ], 
-    #             widths=[0.3, 0.7],  # relative widths 
-    #             align="start",
-    #         ), 
-    #         mo.accordion(
-    #             {"Add a location": observer_tabs},
-    #             expanded=False,
-    #         ), 
-    #         mo.hstack( 
-    #             [ 
-    #                 target_radio, 
-    #                 fig_target, 
-    #             ], 
-    #             widths=[0.3, 0.7], 
-    #             align="start"
-    #         ), 
-    #         mo.accordion(
-    #             {"Add a target": target_tabs}, 
-    #             expanded=False 
-    #         ), 
-    #         fig_visibility, 
-    #         range_sl, 
-    #         range_sl_label 
-    #     ]
-    # )
     return
 
 
@@ -1150,16 +1249,20 @@ def _():
     # BACK EVERYTHING UP!! 
     # Make sure i can immediately switch to my old laptop 
 
-    # Stars on map: rewrite code that decides their size/shape/color based on their magnitude 
-    # to make it easier to tell the difference between stars of different brightnesses 
-    # New idea: Choose a min and max mag and everything outside of that range gets clipped 
-
-    # x-axis range slider for visibilty map: 
-    # make it control the range of selected_target that is highlighted/bolded on the map 
-    # make it control the range of i_local values accessible by the slider 
+    # i local slider: 
+    # add vertical line showing where it is on the visibility plot 
 
     # Target map: make it zoom in as far as the observer's field of view 
     # Add controls to set the field of view. Then allow you to zoom out by a factor of 1, 2, etc. adn adjust the rotation angle. 
+
+    # Add cache to functions to that it loads faster when you switch back and forth between targets 
+
+    # Explain what lime green vs dark green is in target map 
+    # Make them consistent between the local and global plot 
+    # Add plt.plot (line instead of scatter plot) 
+
+    # The orange line should be something that blocks out the region that is inaccessible 
+    # Right now, it's not clear if above or below the line is what gets blocked out 
 
 
     return
