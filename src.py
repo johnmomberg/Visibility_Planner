@@ -592,39 +592,23 @@ def calc_visibility(observer, target, samples_per_day_calc_altaz=24, samples_per
 
 
 
-
-
-
-def reshape_altitude(jd_1d, observer, alt_1d):
-    """
-    Reshape a 1D array of altitudes into a 2D grid suitable for pcolormesh.
-
-    1. Convert Julian dates to UTC timestamps 
-    2. Convert UTC time to local times, depending on observer's timezone 
-    3. Map each point in the 1D array to a position in a 2D array where 
-       the X axis is date and the Y axis is local time, running from 
-       noon to noon (rather than midnight to midnight). 
-       
-    This noon-to-noon convention means that a single night's worth of 
-    observing can all appear in the same column, rather than being split 
-    into two columns by local midnight. 
-
-    How does daylights savings time work? 
-    During spring-forward, the one missing hour maps to NaN in the grid; 
-    During fall-back, the duplicate hour is overwritten with the later value. 
+def reshape_altitude(jd_1d, observer, arr_1d): 
+    """ 
+    Reshape a 1-dimensional array, such as an array of altitudes, into a two-dimensional 
+    array where the x-axis is date and the y-axis is time. 
 
     Parameters
     ----------
     jd_1d : array 
-        Array of Julian dates. I.e., from result["datetime_jd"] if 
+        1-dimensional array of Julian dates. I.e., from result["datetime_jd"] if 
         result = calc_visibility(...) 
 
     observer : Observer
         Observer object containing the observer's timezone as observer.timezone. 
 
-    alt_1d : np.ndarray
-        Altitude values in degrees, one per timestamp in jd_1d.
-
+    arr_1d : np.ndarray
+        Input array. 1-dimensional. Each value corresponds to a timestamp in jd_1d.
+    
     Returns
     -------
     x_dates_1d : pd.DatetimeIndex
@@ -633,19 +617,17 @@ def reshape_altitude(jd_1d, observer, alt_1d):
     y_times_1d : np.ndarray of pd.Timestamp
         Unique local times-of-day expressed as timestamps on an arbitrary
         reference date, running from noon to noon, for use as the pcolormesh
-        y axis. 
+        y axis. Note: expressed as times relative to midnight on Jan 1, 2000. 
+        Since when we plot them, we will take the time component, the date 
+        chosen as the reference date is arbitary. 
         
-    alt_2d : np.ndarray
-        2D array of shape (n_times_per_day, n_dates) containing altitude
-        values in degrees. NaN where no data exists (e.g. DST spring-forward).
+    arr_2d : np.ndarray
+        Output array, after re-shaping into a two dimensional array of shape 
+        (len(x_dates_1d), len(y_times_1d)). NaN where no data exists 
+        (for example, because of Daylight Savings Time).
 
-    Notes
-    -----
-    The reference date used for y_times_1d is arbitrary since only the time
-    component is displayed on the plot axis.
     """
-
-    # Convert Julian dates to UTC timestamps
+    # Convert JD to UTC 
     times_utc = astropy.time.Time(jd_1d, format='jd', scale='utc').to_datetime()
     times_utc = pd.DatetimeIndex(times_utc).tz_localize('UTC')
 
@@ -655,41 +637,43 @@ def reshape_altitude(jd_1d, observer, alt_1d):
     # Convert UTC timestamps to local time
     local_times = times_utc.tz_convert(observer.timezone) 
 
-    # Create 1d arrays of dates and times (x and y axes on plot)
-    unique_dates = np.unique(local_times.date)
-    unique_times = np.unique(local_times.time) 
+    # Subtract 12 hours from all timestamps 
+    # fake_times = local_times - pd.Timedelta(hours=12)
+    fake_times = local_times 
 
-    # Roll times array over so that it goes noon-noon instead of midnight-midnight
-    noon_idx = np.where(unique_times == dt.time(hour=12, minute=0, second=0, microsecond=0))[0]
-    unique_times = np.roll(unique_times, -noon_idx)
+    # Find unique dates and times 
+    unique_dates = np.unique(fake_times.date)
+    unique_times = np.unique(fake_times.time) 
+
+    # Construct a 2d array full of nans 
+    arr_2d = np.full((len(unique_times), len(unique_dates)), np.nan)
+
+    # Iterate over all points in the input array 
+    for i in range(len(arr_1d)): 
+        specific_time = fake_times[i] 
+        specific_alt = arr_1d[i]
+
+        # Find the location in arr_2d that corresponds to the chosen time 
+        ind_date = np.where(unique_dates == specific_time.date())[0][0]  
+        ind_time = np.where(unique_times == specific_time.time())[0][0] 
+
+        # Assign the correct value 
+        arr_2d[ind_time, ind_date] = specific_alt 
 
     # Convert unique_dates and unique_times to things that can be plotted 
     x_dates_1d = pd.DatetimeIndex(unique_dates, tz=str(observer.timezone))
 
     # Reference date is arbitrary since we're only showing the time on the plot anyway 
-    ref_date = pd.Timestamp("2025-12-15 00:00:00", tz=str(observer.timezone))  
-
+    ref_date = pd.Timestamp("2000-01-01 00:00:00", tz=str(observer.timezone))  
     y_times_1d = np.array([
-        ref_date + dt.timedelta(hours=t.hour + (24 if t.hour < 12 else 0), minutes=t.minute, seconds=t.second)
+        ref_date + dt.timedelta(hours=t.hour, minutes=t.minute, seconds=t.second)
         for t in unique_times
     ]) 
-
-    # Build lookup dictionaries for fast indexing
-    date_to_idx = {d: i for i, d in enumerate(unique_dates)}
-    hour_to_idx = {t: i for i, t in enumerate(unique_times)}
-
-    # Initialize grid with NaN
-    alt_2d = np.full((len(unique_times), len(unique_dates)), np.nan)
-
-    # Fill grid
-    for i, (lt, alt) in enumerate(zip(local_times, alt_1d)):
-        row = hour_to_idx.get(lt.time())
-        col = date_to_idx.get(lt.date())
-        if row is not None and col is not None:
-            alt_2d[row, col] = alt
+    
+    return x_dates_1d, y_times_1d, arr_2d 
 
 
-    return x_dates_1d, y_times_1d, alt_2d  
+
 
 
 
@@ -940,48 +924,71 @@ def plot_visibility(
     # 1. Setup figure 
 
     # Create figure 
-    fig, ax = plt.subplots(figsize=(12, 5))
+    fig, (ax_top, ax_bottom) = plt.subplots(
+        2, 1,
+        figsize=(12, 5),
+        gridspec_kw={'hspace': 0}
+    )
 
-    # X-axis: Dates   
-    ax.set_xlabel("Date of observation") 
-    ax.set_xlim(x_dates_1d[0], x_dates_1d[-1]) 
-    ax.xaxis.set_major_formatter(mdates.DateFormatter('%b %d\n%Y'))
-    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=8, maxticks=14))
+    # Put x-axis ticks/labels on opposite sides
+    ax_top.xaxis.tick_top()
+    ax_top.xaxis.set_label_position('top')
+    ax_bottom.xaxis.tick_bottom()
+    ax_bottom.xaxis.set_label_position('bottom')
 
-    # Y-axis: Local time  
-    def time_formatter(x, pos):
-        var = mdates.num2date(x, tz=pytz.timezone(str(observer.timezone)))
-        hour = var.hour % 12
-        if hour == 0:
-            hour = 12
-        suffix = "AM" if var.hour < 12 else "PM"
-        return f"{hour} {suffix}"
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(time_formatter))
-    ax.set_ylabel(f"Local time ({str(observer.timezone)})") 
-    ax.yaxis.set_major_locator(mdates.HourLocator(interval=2)) 
-    ax.yaxis.set_minor_locator(mdates.HourLocator(interval=1)) 
-    ax.set_ylim(y_times_1d[0], y_times_1d[-1]) 
+    # Y axis label 
+    ax_top.set_ylabel(f"Local time ({str(observer.timezone)})") 
+
+    for ax in [ax_top, ax_bottom]: 
+
+        # X-axis: Dates 
+        ax.xaxis.set_major_formatter(mdates.DateFormatter('%b %d\n%Y'))
+        ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=8, maxticks=14))
+        ax.set_xlabel("Date of observation") 
+
+        # Y-axis: Local time  
+        def time_formatter(x, pos):
+            var = mdates.num2date(x, tz=pytz.timezone(str(observer.timezone)))
+            hour = var.hour % 12
+            if hour == 0:
+                hour = 12
+            suffix = "AM" if var.hour < 12 else "PM"
+            return f"{hour} {suffix}"
+        ax.yaxis.set_major_formatter(mticker.FuncFormatter(time_formatter))
+        ax.yaxis.set_major_locator(mdates.HourLocator(interval=2)) 
+        ax.yaxis.set_minor_locator(mdates.HourLocator(interval=1)) 
 
     # If target has been disabled, remove it from plot title 
     if highlight_target_above_horizon or show_target_altitude: 
         target_title_str = f"\nTarget: {target['targetname'][0]}" 
     else: 
         target_title_str = "" 
-    ax.set_title(f"Observer: {observer.name} ({observer.coord_str})" + target_title_str)
+    ax_top.set_title(f"Observer: {observer.name} ({observer.coord_str})" + target_title_str)
     
     # Initialize legend and colorbar lists 
     legend_elements = [] 
     colorbar_list = []
 
     # Force gridlines to appear above everything 
-    ax.grid(color="black", lw=0.5, alpha=0.5)
-    ax.xaxis.set_zorder(7)
-    ax.yaxis.set_zorder(7)
+    for ax in [ax_top, ax_bottom]: 
+        ax.grid(color="black", lw=0.5, alpha=0.5)
+        ax.xaxis.set_zorder(7)
+        ax.yaxis.set_zorder(7)
 
     # Visibility masks 
     sun_below_horizon = sun_alt_2d <= sun_max_alt
     target_above_horizon = target_alt_2d > target_min_alt 
     all_constraints_mask = sun_below_horizon & target_above_horizon 
+
+    # Set xlim of top and bottom axes independently 
+    ax_bottom.set_xlim(x_dates_1d[0]-pd.Timedelta(days=1), x_dates_1d[-1]-pd.Timedelta(days=1)) 
+    ax_top.set_xlim(x_dates_1d[0], x_dates_1d[-1])
+    y_start1 = y_times_1d[0].replace(hour=12, minute=0, second=0, microsecond=0)
+    y_mid1 = y_times_1d[0].replace(hour=23, minute=59, second=59, microsecond=999_999)
+    y_mid2 = y_times_1d[0].replace(hour=0, minute=0, second=0, microsecond=0)
+    y_end2 = y_times_1d[0].replace(hour=12, minute=0, second=0, microsecond=0)
+    ax_bottom.set_ylim(y_start1, y_mid1) 
+    ax_top.set_ylim(y_mid2, y_end2) 
 
 
 
@@ -1002,25 +1009,27 @@ def plot_visibility(
         ]
 
         if discrete_or_contour == "contour": 
-            
-            twilight_levels_plot = ax.contourf(
-                x_dates_1d,
-                y_times_1d,
-                sun_alt_2d, 
-                levels=levels,
-                colors=colors, 
-            )
+
+            for ax in [ax_bottom, ax_top]: 
+                twilight_levels_plot = ax.contourf(
+                    x_dates_1d,
+                    y_times_1d,
+                    sun_alt_2d, 
+                    levels=levels,
+                    colors=colors, 
+                )
 
         if discrete_or_contour == "discrete": 
 
-            twilight_levels_plot = ax.pcolormesh(
-                x_dates_1d,
-                y_times_1d,
-                sun_alt_2d,
-                cmap=mcolors.ListedColormap(colors),
-                norm=mcolors.BoundaryNorm(levels, len(colors)),
-                shading='nearest',
-            )
+            for ax in [ax_bottom, ax_top]: 
+                twilight_levels_plot = ax.pcolormesh(
+                    x_dates_1d,
+                    y_times_1d,
+                    sun_alt_2d,
+                    cmap=mcolors.ListedColormap(colors),
+                    norm=mcolors.BoundaryNorm(levels, len(colors)),
+                    shading='nearest',
+                )
 
         # Twilight levels color bar 
         colorbar_list.append(("twilight", twilight_levels_plot))
@@ -1036,54 +1045,57 @@ def plot_visibility(
 
         if discrete_or_contour == "contour": 
 
-            # Interior 
-            levels = [-90, sun_max_alt] 
-            ax.contourf(
-                x_dates_1d,
-                y_times_1d,
-                sun_alt_2d,  
-                levels=levels,
-                colors=[interior_color], 
-            )
+            for ax in [ax_bottom, ax_top]: 
+                # Interior 
+                levels = [-90, sun_max_alt] 
+                ax.contourf(
+                    x_dates_1d,
+                    y_times_1d,
+                    sun_alt_2d,  
+                    levels=levels,
+                    colors=[interior_color], 
+                )
 
-            # Border 
-            ax.contour(
-                x_dates_1d,
-                y_times_1d,
-                sun_alt_2d,  
-                levels=levels,
-                colors=night_border_color, 
-                linewidths=border_lw, 
-                zorder=5, 
-                ls="solid"
-            )
+                # Border 
+                ax.contour(
+                    x_dates_1d,
+                    y_times_1d,
+                    sun_alt_2d,  
+                    levels=levels,
+                    colors=night_border_color, 
+                    linewidths=border_lw, 
+                    zorder=5, 
+                    ls="solid"
+                )
 
         if discrete_or_contour == "discrete": 
 
-            # Interior 
-            ax.pcolormesh(
-                x_dates_1d,
-                y_times_1d,
-                sun_below_horizon,
-                shading='nearest',
-                cmap=mcolors.ListedColormap([
-                    (0, 0, 0, 0), # transparent 
-                    interior_color 
-                ]),
-                vmin=0,
-                vmax=1,
-            )
+            for ax in [ax_bottom, ax_top]: 
 
-            # Border 
-            ax.contour(
-                x_dates_1d,
-                y_times_1d,
-                sun_below_horizon.astype(int),
-                levels=[0.5],
-                colors=night_border_color,
-                linewidths=border_lw,
-                zorder=5
-            )
+                # Interior 
+                ax.pcolormesh(
+                    x_dates_1d,
+                    y_times_1d,
+                    sun_below_horizon,
+                    shading='nearest',
+                    cmap=mcolors.ListedColormap([
+                        (0, 0, 0, 0), # transparent 
+                        interior_color 
+                    ]),
+                    vmin=0,
+                    vmax=1,
+                )
+
+                # Border 
+                ax.contour(
+                    x_dates_1d,
+                    y_times_1d,
+                    sun_below_horizon.astype(int),
+                    levels=[0.5],
+                    colors=night_border_color,
+                    linewidths=border_lw,
+                    zorder=5
+                )
 
         # Create fake region that can be displayed in the legend 
         legend_elements.append(
@@ -1106,53 +1118,57 @@ def plot_visibility(
 
         if discrete_or_contour == "contour": 
 
-            # Interior 
-            levels = [target_min_alt, 90] 
-            ax.contourf(
-                x_dates_1d,
-                y_times_1d,
-                target_alt_2d,  
-                levels=levels,
-                colors=[interior_color], 
-            )
+            for ax in [ax_bottom, ax_top]: 
 
-            # Border 
-            ax.contour(
-                x_dates_1d,
-                y_times_1d,
-                target_alt_2d,  
-                levels=levels,
-                colors=target_border_color, 
-                linewidths=border_lw, 
-                zorder=5, 
-            )
+                # Interior 
+                levels = [target_min_alt, 90] 
+                ax.contourf(
+                    x_dates_1d,
+                    y_times_1d,
+                    target_alt_2d,  
+                    levels=levels,
+                    colors=[interior_color], 
+                )
+
+                # Border 
+                ax.contour(
+                    x_dates_1d,
+                    y_times_1d,
+                    target_alt_2d,  
+                    levels=levels,
+                    colors=target_border_color, 
+                    linewidths=border_lw, 
+                    zorder=5, 
+                )
 
         if discrete_or_contour == "discrete": 
-            
-            # Interior 
-            ax.pcolormesh(
-                x_dates_1d,
-                y_times_1d,
-                target_above_horizon,
-                shading='nearest',
-                cmap=mcolors.ListedColormap([
-                    (0, 0, 0, 0), # transparent 
-                    interior_color 
-                ]),
-                vmin=0,
-                vmax=1,
-            )
 
-            # Border 
-            ax.contour(
-                x_dates_1d,
-                y_times_1d,
-                target_above_horizon.astype(int),
-                levels=[0.5],
-                colors=target_border_color,
-                linewidths=border_lw,
-                zorder=5
-            )
+            for ax in [ax_bottom, ax_top]: 
+            
+                # Interior 
+                ax.pcolormesh(
+                    x_dates_1d,
+                    y_times_1d,
+                    target_above_horizon,
+                    shading='nearest',
+                    cmap=mcolors.ListedColormap([
+                        (0, 0, 0, 0), # transparent 
+                        interior_color 
+                    ]),
+                    vmin=0,
+                    vmax=1,
+                )
+
+                # Border 
+                ax.contour(
+                    x_dates_1d,
+                    y_times_1d,
+                    target_above_horizon.astype(int),
+                    levels=[0.5],
+                    colors=target_border_color,
+                    linewidths=border_lw,
+                    zorder=5
+                )
 
         # Create fake region that can be displayed in the legend 
         legend_elements.append(
@@ -1178,16 +1194,19 @@ def plot_visibility(
         levels = np.arange(0, 90.001, n_spacing)
 
         if discrete_or_contour == "contour": 
-            target_alt_plot = ax.contourf(
-                x_dates_1d,
-                y_times_1d,
-                Z,
-                levels=levels,
-                cmap="nipy_spectral",
-                vmin=0,
-                vmax=90,
-                zorder=4,
-            )
+
+            for ax in [ax_bottom, ax_top]: 
+
+                target_alt_plot = ax.contourf(
+                    x_dates_1d,
+                    y_times_1d,
+                    Z,
+                    levels=levels,
+                    cmap="nipy_spectral",
+                    vmin=0,
+                    vmax=90,
+                    zorder=4,
+                )
 
         if discrete_or_contour == "discrete":
 
@@ -1202,15 +1221,17 @@ def plot_visibility(
                 clip=True,
             )
 
-            target_alt_plot = ax.pcolormesh(
-                x_dates_1d,
-                y_times_1d,
-                Z,
-                cmap=cmap_discrete,
-                norm=norm_discrete,
-                shading="nearest",
-                zorder=4,
-            )
+            for ax in [ax_bottom, ax_top]: 
+
+                target_alt_plot = ax.pcolormesh(
+                    x_dates_1d,
+                    y_times_1d,
+                    Z,
+                    cmap=cmap_discrete,
+                    norm=norm_discrete,
+                    shading="nearest",
+                    zorder=4,
+                )
     
         # Target altitude colorbar 
         colorbar_list.append(("target", target_alt_plot)) 
@@ -1219,45 +1240,50 @@ def plot_visibility(
 
     # 6: Setup color bars, legend, and return fig 
 
-    # Create colorbar axes dynamically
     if colorbar_list:
 
-        divider = make_axes_locatable(ax)
+        # Get combined bounding box of the two axes
+        pos_top = ax_top.get_position()
+        pos_bottom = ax_bottom.get_position()
+
+        x_right = pos_top.x1
+        y_bottom = pos_bottom.y0
+        y_top = pos_top.y1
+        total_height = y_top - y_bottom
 
         for count, (name, mappable) in enumerate(colorbar_list):
 
-            # If this is the first colorbar, only move over a little bit 
-            # If its the second colorbar, move over more (so you dont overlap the first one)
-            if count==0: 
-                pad = "0.7%" 
-            else: 
-                pad = "6%"
-            cax = divider.append_axes(
-                "right",
-                size="6%",
-                pad=pad,
-            )
+            # Determine horizontal position of colorbar
+            if count == 0:
+                pad = 0.007
+            else:
+                pad = 0.09
 
-            # Set up Target Altitude colorbar 
+            # Create colorbar axis spanning both subplots
+            cax = fig.add_axes([
+                x_right + pad,
+                y_bottom,
+                0.04,
+                total_height
+            ])
+
+            # Set up Target Altitude colorbar
             if name == "target":
-                # target_cbar = add_colorbar_range(
-                #     cbar_min=0,
-                #     cbar_max=90,
-                #     img_min=np.nanmin(Z),
-                #     img_max=np.nanmax(Z),
-                #     mappable=target_alt_plot,
-                #     cax=cax, 
-                #     fig=fig 
-                # )
                 target_cbar = fig.colorbar(mappable, cax=cax)
                 target_cbar.ax.set_xlabel("Target \naltitude \n(deg)")
-                target_cbar.ax.xaxis.set_label_position('bottom') 
-                if highlight_target_above_horizon: 
-                    target_cbar.ax.axhline(target_min_alt, color=target_border_color, lw=1)
+                target_cbar.ax.xaxis.set_label_position('bottom')
 
-            # Set up Twilight Levels colorbar 
+                if highlight_target_above_horizon:
+                    target_cbar.ax.axhline(
+                        target_min_alt,
+                        color=target_border_color,
+                        lw=1
+                    )
+
+            # Set up Twilight Levels colorbar
             elif name == "twilight":
                 twilight_cbar = fig.colorbar(mappable, cax=cax)
+
                 twilight_cbar.ax.text(0.5, -60, "Night", fontsize=10, ha="center", va="center")
                 twilight_cbar.ax.text(0.5, -15, "Astro.", fontsize=10, ha="center", va="center")
                 twilight_cbar.ax.text(0.5, -9, "Naut-\n-ical", fontsize=10, ha="center", va="center")
@@ -1266,15 +1292,20 @@ def plot_visibility(
                 twilight_cbar.ax.text(0.5, 9, "Naut-\n-ical", fontsize=10, ha="center", va="center")
                 twilight_cbar.ax.text(0.5, 15, "Astro.", fontsize=10, ha="center", va="center")
                 twilight_cbar.ax.text(0.5, 60, "Day", fontsize=10, ha="center", va="center")
+
                 twilight_cbar.ax.set_xlabel("Sun \naltitude \n(deg)")
                 twilight_cbar.ax.xaxis.set_label_position('bottom')
 
-                if highlight_night: 
-                    twilight_cbar.ax.axhline(sun_max_alt, color=night_border_color, lw=1)
-
-    ax.legend(handles=legend_elements, loc='upper right').set_zorder(8)
+                if highlight_night:
+                    twilight_cbar.ax.axhline(
+                        sun_max_alt,
+                        color=night_border_color,
+                        lw=1
+                    )
+                    
+    ax_top.legend(handles=legend_elements, loc='upper right').set_zorder(8)
     
-    return fig, ax  
+    return fig, [ax_top, ax_bottom]  
 
 
 

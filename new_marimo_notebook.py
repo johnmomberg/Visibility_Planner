@@ -20,7 +20,7 @@ def _():
 
     import matplotlib.pyplot as plt 
     import numpy as np 
-
+    import pandas as pd 
     import cartopy.crs as ccrs
     import cartopy.feature as cfeature
 
@@ -30,7 +30,7 @@ def _():
     import astroquery.vizier 
 
 
-    return astropy, astroquery, ccrs, cfeature, mo, np, plt, src, u
+    return astropy, astroquery, ccrs, cfeature, mo, np, pd, plt, src, u
 
 
 @app.cell(hide_code=True)
@@ -133,7 +133,6 @@ def _(get_observers, mo):
 
 
 
-
     return (
         alias_input,
         lat_input,
@@ -174,7 +173,6 @@ def _(
         if lat is not None and lon is not None:
             new_obs = src.get_observer(lat_long_tuple=(lat, lon), alias=observatory_alias)
             set_observers(lambda current: current + [new_obs])
-
 
     return
 
@@ -442,7 +440,6 @@ def _(ccrs, cfeature, get_observers, mo, np, plt, selected_obs):
     observer_global_fig, observer_global_ax = plot_observer_global(selected_obs, observer_local_ax)
     observer_right_side = mo.vstack([observer_global_fig, observer_local_fig], align="center")
 
-
     return global_figsize, local_figsize, observer_right_side
 
 
@@ -567,7 +564,6 @@ def _(get_targets, mo):
         orientation="horizontal",
     )
 
-
     return (
         JPL_horizons_name_form,
         dec_input,
@@ -619,7 +615,6 @@ def _(
             new_target = src.get_target(radec_tuple_deg=(ra, dec), alias=target_alias)
             set_targets(lambda current: current + [new_target])
 
-
     return
 
 
@@ -646,7 +641,6 @@ def _(astropy, astroquery, u):
     dec_deg = astropy.coordinates.Angle(catalog["DEJ2000"], unit=u.deg).degree
     catalog["RA_deg"] = ra_deg
     catalog["Dec_deg"] = dec_deg 
-
 
     return (catalog,)
 
@@ -879,7 +873,7 @@ def _(
         height_meters = width_meters/2 
         local_ax.set_xlim(-width_meters / 2, width_meters / 2)
         local_ax.set_ylim(-height_meters / 2, height_meters / 2)
-    
+
         setup_star_plot(local_ax, selected_obs=selected_obs)
         add_gridlines(local_ax, deg_spacing=5) 
 
@@ -920,7 +914,6 @@ def _(
 
 
 
-
     return (target_right_side,)
 
 
@@ -936,7 +929,6 @@ def _(selected_obs, selected_target, src):
 
     else:
         x_dates_1d, y_times_1d, target_alt_2d, sun_alt_2d = None, None, None, None
-
     return sun_alt_2d, target_alt_2d, x_dates_1d, y_times_1d
 
 
@@ -946,6 +938,7 @@ def _(
     highlight_night,
     highlight_target_above_horizon,
     include_twilight_bg,
+    pd,
     plot_appearance,
     range_sl,
     selected_obs,
@@ -978,10 +971,11 @@ def _(
             show_target_altitude = show_target_altitude.value, 
             discrete_or_contour = d_or_c, 
         )
-        ax_visibility.set_xlim(x_dates_1d[range_sl.value[0]], x_dates_1d[range_sl.value[1]]) 
+        ax_visibility[1].set_xlim(x_dates_1d[range_sl.value[0]]-pd.Timedelta(days=1), x_dates_1d[range_sl.value[1]]-pd.Timedelta(days=1)) 
+        ax_visibility[0].set_xlim(x_dates_1d[range_sl.value[0]], x_dates_1d[range_sl.value[-1]])
+
     else:
         fig_visibility = None
-
 
 
     return (fig_visibility,)
@@ -1023,7 +1017,6 @@ def _(mo, range_sl, selected_obs, selected_target, x_dates_1d):
 def _(observer_radio):
     # 16: Select observer that was selected by observer_radio 
     selected_obs = observer_radio.value 
-
     return (selected_obs,)
 
 
@@ -1031,7 +1024,6 @@ def _(observer_radio):
 def _(target_radio):
     # 17: Select target that was selected by target_radio 
     selected_target = target_radio.value 
-
     return (selected_target,)
 
 
@@ -1052,7 +1044,6 @@ def _(mo, observer_radio, observer_right_side, observer_tabs):
         gap=4, 
         justify="space-between",  # pushes items to opposite ends
     )
-
     return (choose_observer,)
 
 
@@ -1084,7 +1075,6 @@ def _(
         justify="space-between",  # pushes items to opposite ends
     )
 
-
     return (choose_target,)
 
 
@@ -1105,7 +1095,6 @@ def _(mo, selected_target):
         i_local_slider = mo.ui.slider(start=0, stop=0, value=0, show_value=False)
 
 
-
     return (i_local_slider,)
 
 
@@ -1119,11 +1108,10 @@ def _(i_local_slider, mo, selected_target):
         i_local_slider_label = mo.md("")
 
 
-
     return (i_local_slider_label,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     # 22: Create detailed plot controls 
 
@@ -1133,26 +1121,14 @@ def _(mo):
     show_target_altitude = mo.ui.checkbox(value=True, label="Display target altitude")
     plot_appearance = mo.ui.checkbox(value=True, label="Smooth values")
 
-    # min_sun_angle_below_horizon = mo.ui.number(start=0.0, stop=18.0, step=6.0, value=12.0, label="Night: sun >")
-
-    # min_sun_angle_below_horizon = (
-    #     mo.md("Night: Sun at least {angle}° below horizon")
-    #     .batch(
-    #         angle=mo.ui.number(start=0.0, stop=18.0, step=6.0, value=12.0)
-    #     )
-    # )
-
     angle_input = mo.ui.number(start=0.0, stop=18.0, step=6.0, value=12.0, full_width=True)
-
     min_sun_angle_below_horizon = mo.hstack(
         ["sun", angle_input, mo.md("° below horizon")],
         widths=[1, 2, 4],
         align="center",
     )
 
-
     target_min_altitude = mo.ui.number(start=0.0, stop=45.0, step=5.0, value=25.0, label="Minimum target altitude:") 
-
 
     return (
         angle_input,
@@ -1166,7 +1142,7 @@ def _(mo):
     )
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     fig_visibility,
     highlight_night,
@@ -1204,7 +1180,6 @@ def _(
 
     visibility_controls = mo.vstack([visibility_title_text, fig_and_controls_left, range_sl, range_sl_label])
 
-
     return (visibility_controls,)
 
 
@@ -1215,209 +1190,6 @@ def _(choose_observer, choose_target, mo, visibility_controls):
     mo.vstack([choose_observer, choose_target, visibility_controls])
 
 
-
-    return
-
-
-@app.cell(hide_code=True)
-def _():
-    # Temp / testing 
-
-
-    # sph.add_constellation_lines(ax, color="white")
-    # sph.add_constellation_labels(ax, color="tab:orange")
-
-
-    # # ax.scatter(
-    # #     target["RA"],
-    # #     target["DEC"],
-    # #     transform=ax.get_transform("icrs")
-    # # )
-
-    # selected_target
-
-
-    # mo.md(f"Selected range: **{x_dates_1d[i_min].date()}** → **{x_dates_1d[i_max].date()}** ({i_max-i_min} days)")
-
-    return
-
-
-@app.cell
-def _():
-    # To do 
-
-    # BACK EVERYTHING UP!! 
-    # Make sure i can immediately switch to my old laptop 
-
-    # i local slider: 
-    # add vertical line showing where it is on the visibility plot 
-
-    # Target map: make it zoom in as far as the observer's field of view 
-    # Add controls to set the field of view. Then allow you to zoom out by a factor of 1, 2, etc. adn adjust the rotation angle. 
-
-    # Add cache to functions to that it loads faster when you switch back and forth between targets 
-
-    # Explain what lime green vs dark green is in target map 
-    # Make them consistent between the local and global plot 
-    # Add plt.plot (line instead of scatter plot) 
-
-    # The orange line should be something that blocks out the region that is inaccessible 
-    # Right now, it's not clear if above or below the line is what gets blocked out 
-
-
-    return
-
-
-@app.cell
-def _():
-    # # # magnitudes = catalog["Vmag"] 
-
-    # # # # magnitudes[:10]
-
-    # # # test = np.round(magnitudes)
-    # # # # test = test - np.min(test)
-
-    # # # # test
-
-
-
-
-    # # Example data
-    # values = np.array(catalog["Vmag"]) 
-    # x = np.random.rand(len(values))
-    # y = np.random.rand(len(values))
-
-    # # Define value bins
-    # bins = np.array([-2, 0, 2, 4, 6, 8, 10, 12])
-    # bin_indices = np.digitize(values, bins[1:], right=False)
-
-    # # Define marker sizes and colors for each bin
-    # sizes = np.array([
-    #     10, # -2 to 0 
-    #     9, # 0 to 2 
-    #     8, # 2 to 4 
-    #     7, # 4 to 6 
-    #     6, # 6 to 8 
-    #     5, # 8 to 10 
-    #     4, # 10 to 12 
-    # ])
-    # colors = [
-    #     'white', 'blue', 'red', 'green', 
-    #     'yellow', 'orange', 'purple', 
-    # ]
-
-
-    # # fig = plt.figure()
-    # # ax33 = fig.add_subplot() 
-
-
-    # # Plot each point using its corresponding size and color
-    # for i in range(10):
-    #     mask2 = bin_indices == i
-
-    #     ax33.scatter(
-    #         x[mask2], y[mask2],
-    #         s=sizes[i],
-    #         color=colors[i],
-    #     )
-
-    # ax33.set_facecolor("black")
-
-    # plt.show() 
-
-
-
-
-
-
-    return
-
-
-@app.cell
-def _():
-    # # (minimum, maximum, color, marker size)
-    # plot_ranges = [
-    #     (None, 0, '#ffffff', 32),
-    #     (0, 2, '#c4c4c4', 16),
-    #     (2, 4, '#a1a1a1', 8),
-    #     (4, 6, '#777777', 4),
-    #     (6, 8, '#555555', 2),
-    #     (8, None, '#333333', 1),
-    # ]
-
-
-    # values = catalog["Vmag"]  
-    # x = np.random.rand(len(values))
-    # y = np.random.rand(len(values))
-
-    # fig = plt.figure(figsize=(15, 10))
-    # ax33 = fig.add_subplot() 
-
-
-    # for lower, upper, color, size in plot_ranges:
-
-    #     # Identify values within this range
-    #     if lower is None:
-    #         mask3 = values < upper
-    #     elif upper is None:
-    #         mask3 = values >= lower
-    #     else:
-    #         mask3 = (values >= lower) & (values < upper)
-
-    #     # Plot points
-    #     ax33.scatter(
-    #         x[mask3], y[mask3],
-    #         color=color,
-    #         s=size,
-    #     )
-
-    # ax33.set_facecolor("black")
-
-
-    # plt.xlim((0.4, 0.45))
-    # plt.ylim((0.4, 0.45))
-
-    # plt.show() 
-
-
-    return
-
-
-@app.cell
-def _():
-    # mag = catalog["Vmag"] 
-    # mag_rel = np.max(mag) 
-    # flux_rel = 1 
-
-    # flux = 10**(-1/2.5 * (mag - mag_rel)) * flux_rel 
-
-    # # test = np.sqrt(-np.log(1/flux)) 
-
-
-
-    # # Set desired output range
-    # new_min = 1
-    # new_max = 100 
-
-    # # Original range
-    # old_min = np.min(flux)
-    # old_max = np.max(flux)
-
-    # # Rescale values
-    # new_values = new_min + (
-    #     (flux - old_min) / (old_max - old_min)
-    # ) * (new_max - new_min)
-
-
-    # x = np.random.rand(len(flux))
-    # y = np.random.rand(len(flux))
-
-    # plt.scatter(x, y, s=new_values)
-
-    # # plt.xlim((0.4, 0.6))
-    # # plt.ylim((0.4, 0.6))
-
-    # plt.show() 
     return
 
 
