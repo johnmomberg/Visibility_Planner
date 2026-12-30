@@ -39,9 +39,13 @@ def _(mo, src):
 
     initial_observers = [
         src.get_observer(observatory_name="Winer"),
-        src.get_observer(lat_long_tuple=(41.66, -91.53), alias="Iowa City"),
-        src.get_observer(lat_long_tuple=(53.5, -113.5), alias="Edmonton"),
-        src.get_observer(lat_long_tuple=(71.3, -156.8), alias="Northernmost point in North America"),
+        src.get_observer(lat_long_tuple=(40, -100), alias="Test Point"),
+        src.get_observer(lat_long_tuple=(20, -100), alias="Move south"), 
+        src.get_observer(lat_long_tuple=(0, -100), alias="On equator"), 
+        src.get_observer(lat_long_tuple=(-40, -100), alias="Southern hemisphere"), 
+        src.get_observer(lat_long_tuple=(60, -100), alias="Move north"), 
+        src.get_observer(lat_long_tuple=(80, -100), alias="Move very far north"), 
+        src.get_observer(lat_long_tuple=(40, 80), alias="Same latitude, 180 deg away in longitude"), 
     ]
 
     get_observers, set_observers = mo.state(initial_observers)
